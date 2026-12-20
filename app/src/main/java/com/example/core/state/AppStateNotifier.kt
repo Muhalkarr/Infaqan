@@ -1,5 +1,6 @@
 package com.example.core.state
 
+import androidx.compose.runtime.Immutable
 import com.example.core.scheduler.RecurringTransaction
 import com.example.core.scheduler.RecurringType
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -19,6 +20,7 @@ enum class NotificationSeverity {
     ALERT
 }
 
+@Immutable
 data class AppNotification(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -29,7 +31,9 @@ data class AppNotification(
     val actionLabel: String? = null
 )
 
+@Immutable
 sealed class AppEvent {
+    @Immutable
     data class ScheduledTaskExecuted(
         val recurringId: String,
         val title: String,
@@ -39,23 +43,27 @@ sealed class AppEvent {
         val timestamp: Date = Date()
     ) : AppEvent()
 
+    @Immutable
     data class ScheduledTaskFailed(
         val recurringId: String,
         val title: String,
         val reason: String
     ) : AppEvent()
 
+    @Immutable
     data class BudgetCapExceeded(
         val categoryName: String,
         val currentSpent: Double,
         val budgetLimit: Double
     ) : AppEvent()
 
+    @Immutable
     data class SedekahSubuhStreakUpdated(
         val currentStreak: Int,
         val amount: Double
     ) : AppEvent()
 
+    @Immutable
     data class VaultDisbursementLogged(
         val recipient: String,
         val amount: Double,
@@ -179,6 +187,6 @@ class AppStateNotifier {
     }
 
     private fun formatAmount(amount: Double): String {
-        return java.text.NumberFormat.getNumberInstance(java.util.Locale("id", "ID")).format(amount)
+        return com.example.core.util.AmanahFormatters.formatNumber(amount)
     }
 }

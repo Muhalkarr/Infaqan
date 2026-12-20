@@ -20,7 +20,6 @@ class AmanahApplication : Application() {
         GlobalCrashHandler.init(this)
         AppDebugLogger.i("AmanahApplication", "Aplikasi Amanah Ledger dimulai.")
         FirebaseSafeInitializer.init(this)
-        AmanahReminderWorker.schedulePeriodicCheck(this)
         appScope.launch {
             AmanahReminderWorker.syncFromSavedPreferences(this@AmanahApplication)
             InfaqVaultReminderWorker.syncFromSavedPreferences(this@AmanahApplication)

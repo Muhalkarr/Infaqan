@@ -66,13 +66,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.infaq.InfaqSliComprehensiveAnalysis
 import com.example.core.state.AmanahLedgerUiState
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.ShareTechMonoFontFamily
 import com.example.ui.theme.isTactical
-import java.text.NumberFormat
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.round
+import java.util.Locale
 
 @Composable
 fun ComprehensiveSliAnalysisCard(
@@ -90,7 +90,7 @@ fun ComprehensiveSliAnalysisCard(
     val pillShape = if (isTactical) CutCornerShape(4.dp) else RoundedCornerShape(8.dp)
     val titleFont = if (isTactical) ChakraPetchFontFamily else null
     val monoFont = if (isTactical) ShareTechMonoFontFamily else null
-    val nf = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("id-ID")) }
+    val nf = remember { AmanahFormatters.numberFormat() }
 
     fun maskRp(amount: Double, sign: Boolean = false): String {
         if (isMasked) return "Rp ••••••"
@@ -104,6 +104,7 @@ fun ComprehensiveSliAnalysisCard(
     }
 
     var showSourceBreakdown by remember { mutableStateOf(true) }
+    var showContributorRows by remember { mutableStateOf(false) }
     var showAuditSimulator by remember { mutableStateOf(false) }
 
     // Input Simulator Audit Manual dimulai kosong agar tidak langsung menuliskan nominal pribadi pengguna
@@ -370,15 +371,31 @@ fun ComprehensiveSliAnalysisCard(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
+                        if (analysis.isCustomPeriodScoped) {
+                            MetricKeyValueRow(
+                                label = "Saldo Bawaan Vault (Sebelum Periode)",
+                                value = maskRp(analysis.carryOverVaultBalance, sign = analysis.carryOverVaultBalance < 0.0),
+                                subDetail = "Titipan hak mustahiq dari periode sebelum tanggal mulai",
+                                valueColor = MaterialTheme.colorScheme.secondary,
+                                monoFont = monoFont
+                            )
+                            MetricKeyValueRow(
+                                label = "Masuk Vault Periode Ini",
+                                value = maskRp(analysis.totalAllocatedToVault, sign = true),
+                                valueColor = MaterialTheme.colorScheme.primary,
+                                monoFont = monoFont
+                            )
+                        }
                         MetricKeyValueRow(
-                            label = "Sudah Disalurkan Nyata ke Mustahiq (dari Vault)",
+                            label = if (analysis.isCustomPeriodScoped) "Sudah Disalurkan Periode Ini (dari Vault)" else "Sudah Disalurkan Nyata ke Mustahiq (dari Vault)",
                             value = maskRp(analysis.vaultDisbursedAmount),
                             valueColor = MaterialTheme.colorScheme.primary,
                             monoFont = monoFont
                         )
                         MetricKeyValueRow(
-                            label = "Sisa Saldo Vault Wajib Segera Disalurkan",
+                            label = if (analysis.isCustomPeriodScoped) "Sisa Akhir Vault (Bawaan + Masuk − Keluar)" else "Sisa Saldo Vault Wajib Segera Disalurkan",
                             value = maskRp(analysis.vaultRemainingPayable),
+                            subDetail = if (analysis.isCustomPeriodScoped) "Akumulasi riil hingga akhir rentang tanggal terpilih" else null,
                             valueColor = if (analysis.vaultRemainingPayable > 0.0) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                             monoFont = monoFont
                         )
@@ -507,55 +524,116 @@ fun ComprehensiveSliAnalysisCard(
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
-                    Surface(
-                        shape = subShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        Surface(
+                            shape = subShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            MetricKeyValueRow(
-                                label = "1. Alokasi Otomatis Pemasukan (INFLOW → Vault)",
-                                value = maskRp(analysis.infaqFromIncomeAllocation),
-                                monoFont = monoFont
-                            )
-                            MetricKeyValueRow(
-                                label = "2. Round-Up Belanja Konsumsi (EXPENSE → Vault)",
-                                value = maskRp(analysis.infaqFromExpenseRoundUp),
-                                monoFont = monoFont
-                            )
-                            MetricKeyValueRow(
-                                label = "3. Infaq Rezeki Non-Tunai (Masuk Vault)",
-                                value = maskRp(analysis.infaqFromNonCashRezekiVault),
-                                monoFont = monoFont
-                            )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                            MetricKeyValueRow(
-                                label = "Total Alokasi Infaq Vault (Basis Hitung SLI)",
-                                value = maskRp(analysis.totalAllocatedToVault),
-                                valueColor = MaterialTheme.colorScheme.primary,
-                                monoFont = monoFont
-                            )
-                            MetricKeyValueRow(
-                                label = "4. Sedekah Subuh Langsung (di luar Vault)",
-                                value = maskRp(analysis.directSedekahSubuhAmount),
-                                monoFont = monoFont
-                            )
-                            MetricKeyValueRow(
-                                label = "5. Sedekah Ekstra & Rezeki Langsung",
-                                value = maskRp(analysis.directExtraAndRezekiInfaqAmount),
-                                monoFont = monoFont
-                            )
-                            if (analysis.zakatDisbursedAmount > 0.0) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 MetricKeyValueRow(
-                                    label = "Penyaluran Zakat Tercatat (Dipisahkan dr Infaq)",
-                                    value = maskRp(analysis.zakatDisbursedAmount),
-                                    valueColor = MaterialTheme.colorScheme.secondary,
+                                    label = "1. Alokasi Otomatis Pemasukan (INFLOW → Vault)",
+                                    value = maskRp(analysis.infaqFromIncomeAllocation),
                                     monoFont = monoFont
                                 )
+                                MetricKeyValueRow(
+                                    label = "2. Round-Up Belanja Konsumsi (EXPENSE → Vault)",
+                                    value = maskRp(analysis.infaqFromExpenseRoundUp),
+                                    monoFont = monoFont
+                                )
+                                MetricKeyValueRow(
+                                    label = "3. Infaq Rezeki Non-Tunai (Masuk Vault)",
+                                    value = maskRp(analysis.infaqFromNonCashRezekiVault),
+                                    monoFont = monoFont
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                MetricKeyValueRow(
+                                    label = "Total Alokasi Infaq Vault (Basis Hitung SLI)",
+                                    value = maskRp(analysis.totalAllocatedToVault),
+                                    valueColor = MaterialTheme.colorScheme.primary,
+                                    monoFont = monoFont
+                                )
+                                MetricKeyValueRow(
+                                    label = "4. Sedekah Subuh Langsung (di luar Vault)",
+                                    value = maskRp(analysis.directSedekahSubuhAmount),
+                                    monoFont = monoFont
+                                )
+                                MetricKeyValueRow(
+                                    label = "5. Sedekah Ekstra & Rezeki Langsung",
+                                    value = maskRp(analysis.directExtraAndRezekiInfaqAmount),
+                                    monoFont = monoFont
+                                )
+                                if (analysis.zakatDisbursedAmount > 0.0) {
+                                    MetricKeyValueRow(
+                                        label = "Penyaluran Zakat Tercatat (Dipisahkan dr Infaq)",
+                                        value = maskRp(analysis.zakatDisbursedAmount),
+                                        valueColor = MaterialTheme.colorScheme.secondary,
+                                        monoFont = monoFont
+                                    )
+                                }
+                            }
+                        }
+
+                        // Sub-panel daftar per-transaksi penyumbang Vault (Pemasukan, Round-Up, Rezeki Non-Tunai)
+                        Surface(
+                            shape = subShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(pillShape)
+                                        .clickable { showContributorRows = !showContributorRows }
+                                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                                        .testTag("sli_vault_contributors_toggle"),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Daftar Transaksi Penyumbang Vault (${analysis.vaultContributors.size})",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "Telusuri rincian tiap pemasukan, round-up & rezeki beserta % tarif",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (showContributorRows) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = if (showContributorRows) "Tutup daftar penyumbang Vault" else "Buka daftar penyumbang Vault",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                AnimatedVisibility(
+                                    visible = showContributorRows,
+                                    enter = fadeIn() + expandVertically(),
+                                    exit = fadeOut() + shrinkVertically()
+                                ) {
+                                    Column {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        VaultContributorsBreakdownList(
+                                            contributors = analysis.vaultContributors,
+                                            isMasked = isMasked,
+                                            initialLimit = 5
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

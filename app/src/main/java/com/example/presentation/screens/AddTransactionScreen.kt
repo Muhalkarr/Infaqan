@@ -2,9 +2,10 @@ package com.example.presentation.screens
 
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.onFocusChanged
-import com.example.presentation.components.AmanahNumpad
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
+import com.example.presentation.screens.addtransaction.DeficitBlockedDialog
+import com.example.presentation.screens.addtransaction.DeficitWarningConfirmDialog
+import com.example.presentation.screens.addtransaction.RikazDalilDialog
+import com.example.presentation.screens.addtransaction.TransactionNumpadBottomSheet
 import androidx.compose.material3.Surface
 
 
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -72,6 +74,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -89,7 +92,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -106,8 +109,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import com.example.core.accounting.AccountCategory
 import com.example.core.calendar.HijriCalendarEngine
+import com.example.core.infaq.InfaqCalculationType
+import com.example.core.infaq.InfaqRule
 import com.example.core.receipt.ReceiptAttachment
 import com.example.core.receipt.ReceiptImageStorage
 import com.example.core.receipt.ReceiptType
@@ -127,7 +138,7 @@ import com.example.ui.theme.White12
 import com.example.ui.theme.White38
 import com.example.ui.theme.White60
 import com.example.ui.theme.White70
-import java.text.SimpleDateFormat
+import com.example.core.util.AmanahFormatters
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -136,8 +147,21 @@ import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.core.ui.AmanahHapticEngine
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material3.LinearProgressIndicator
+import com.example.core.receipt.ReceiptOcrParser
+import com.example.core.receipt.ParsedReceiptOcrResult
+import com.example.core.state.SplitCategoryAllocation
+import com.example.presentation.components.CsvImportPreviewDialog
+import com.example.presentation.screens.addtransaction.AddTransactionOcrAndCsvShortcuts
+import com.example.presentation.screens.addtransaction.AddTransactionReceiptCard
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddTransactionScreen(
     viewModel: AmanahLedgerViewModel,
@@ -147,7 +171,7 @@ fun AddTransactionScreen(
     onOpenDrawer: () -> Unit = {},
     onNavigateToFatwa: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val isTactical = state.themeMode.isTactical
@@ -156,10 +180,10 @@ fun AddTransactionScreen(
         if (editEntryId != null) viewModel.getJournalEntry(editEntryId) else null
     }
     val isEditMode = existingEntry != null
-    val isSpecialEditMode = isEditMode && existingEntry != null &&
+    val isSpecialEditMode = existingEntry != null &&
         existingEntry.transactionType !in listOf("INFLOW", "INCOME", "EXPENSE")
 
-    val draft by viewModel.transactionDraft.collectAsState()
+    val draft by viewModel.transactionDraft.collectAsStateWithLifecycle()
     val hasActiveDraft = remember(existingEntry, draft, defaultType) {
         existingEntry == null && draft.isDraftActive && defaultType == null
     }
@@ -350,6 +374,85 @@ fun AddTransactionScreen(
     var receiptImagePath by remember(hasActiveDraft) { mutableStateOf(if (hasActiveDraft) draft.receiptImagePath else existingEntry?.receiptAttachment?.imagePath) }
     var receiptTypeDropdownExpanded by remember { mutableStateOf(false) }
 
+    val coroutineScope = rememberCoroutineScope()
+    var showCsvImportDialog by remember { mutableStateOf(false) }
+    var isOcrScanning by remember { mutableStateOf(false) }
+    var ocrStatusMessage by remember { mutableStateOf<String?>(null) }
+
+    // Split Transaction Across Multiple Categories
+    var isSplitMode by remember { mutableStateOf(false) }
+    var splitAllocations by remember {
+        mutableStateOf(
+            listOf(
+                "acc_living" to "",
+                "acc_transport" to ""
+            )
+        )
+    }
+
+    val applyParsedOcr: (ParsedReceiptOcrResult) -> Unit = { parsed ->
+        if (parsed.detectedAmount != null && parsed.detectedAmount > 0.0) {
+            amountText = parsed.detectedAmount.toLong().toString()
+        }
+        if (parsed.merchantName.isNotBlank()) {
+            receiptMerchant = parsed.merchantName
+            if (descriptionText.isBlank()) {
+                descriptionText = "Belanja di ${parsed.merchantName}"
+            }
+        }
+        if (parsed.referenceNumber.isNotBlank()) {
+            receiptRefNumber = parsed.referenceNumber
+        }
+        if (!isIncome && !isSplitMode && parsed.suggestedCategoryAccountId.isNotBlank()) {
+            if (state.visibleExpenseAccounts.any { it.id == parsed.suggestedCategoryAccountId }) {
+                selectedCategoryAccountId = parsed.suggestedCategoryAccountId
+            }
+        }
+        if (parsed.detectedDateMillis != null) {
+            selectedDate = Date(parsed.detectedDateMillis)
+        }
+        ocrStatusMessage = "Hasil OCR: ${parsed.confidenceNotes}"
+    }
+
+    val rescanSavedReceiptFile: (String) -> Unit = { savedPath ->
+        isOcrScanning = true
+        ocrStatusMessage = "Memindai ulang foto struk secara on-device..."
+        coroutineScope.launch {
+            try {
+                val parsed = ReceiptOcrParser.recognizeReceiptFromFile(context, savedPath)
+                applyParsedOcr(parsed)
+            } catch (e: Exception) {
+                ocrStatusMessage = "Gagal memindai ulang: ${e.message ?: "gambar kurang jelas"}"
+            } finally {
+                isOcrScanning = false
+            }
+        }
+    }
+
+    val ocrPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            isOcrScanning = true
+            ocrStatusMessage = "Memindai teks struk secara on-device..."
+            coroutineScope.launch {
+                try {
+                    val savedPath = ReceiptImageStorage.saveImageFromUri(context, uri)
+                    if (savedPath != null) {
+                        receiptImagePath = savedPath
+                        attachReceipt = true
+                    }
+                    val parsed = ReceiptOcrParser.recognizeReceiptFromUri(context, uri)
+                    applyParsedOcr(parsed)
+                } catch (e: Exception) {
+                    ocrStatusMessage = "Gagal memindai struk: ${e.message ?: "gambar kurang jelas"}"
+                } finally {
+                    isOcrScanning = false
+                }
+            }
+        }
+    }
+
     // Auto-save form draft whenever fields change to prevent data loss on app-switch or backgrounding
     LaunchedEffect(
         amountText, descriptionText, isIncome, selectedCategoryAccountId,
@@ -397,12 +500,80 @@ fun AddTransactionScreen(
     val focusManager = LocalFocusManager.current
     var showNumpadBottomSheet by remember { mutableStateOf(false) }
     
-    val hijriDate = remember(selectedDate) {
-
-        HijriCalendarEngine.fromGregorian(selectedDate)
+    val hijriDate = remember(selectedDate, state.selectedHijriOffset) {
+        HijriCalendarEngine.fromGregorian(selectedDate, manualOffsetDays = state.selectedHijriOffset)
     }
     val isFriday = remember(selectedDate) {
         HijriCalendarEngine.isFriday(selectedDate)
+    }
+    val isRamadan = remember(hijriDate) {
+        hijriDate.isRamadan
+    }
+
+    val selectedIncomeCategory = remember(selectedCategoryAccountId, state.accounts) {
+        state.getAccount(selectedCategoryAccountId)?.category ?: AccountCategory.INCOME_KASAB
+    }
+    val matchingIncomeRule = remember(selectedIncomeCategory, state.rules) {
+        state.rules.firstOrNull {
+            it.targetCategory == selectedIncomeCategory &&
+                it.calculationType == InfaqCalculationType.PERCENTAGE
+        } ?: state.rules.firstOrNull {
+            it.calculationType == InfaqCalculationType.PERCENTAGE
+        }
+    }
+    val baseRuleRate = matchingIncomeRule?.rate ?: 0.05
+    val ruleAllowsFriday = matchingIncomeRule?.enableFridayMultiplier == true
+    val ruleAllowsRamadan = matchingIncomeRule?.enableRamadanMultiplier == true
+    val isSpecialFixedIncome = selectedCategoryAccountId in listOf("acc_rikaz", "acc_syubhat")
+    val fridayEligible = isIncome && !isSpecialFixedIncome && isFriday && ruleAllowsFriday
+    val ramadanEligible = isIncome && !isSpecialFixedIncome && isRamadan && ruleAllowsRamadan
+
+    var confirmFridayMultiplier by remember { mutableStateOf(false) }
+    var confirmRamadanMultiplier by remember { mutableStateOf(false) }
+    var hasUserEditedRate by remember(isEditMode, hasActiveDraft) { mutableStateOf(isEditMode || hasActiveDraft) }
+
+    fun computeRuleRate(rule: InfaqRule?, applyFriday: Boolean, applyRamadan: Boolean): Double {
+        if (rule == null) {
+            var mult = 1.0
+            if (applyFriday) mult += 0.5
+            if (applyRamadan) mult += 1.0
+            return (0.05 * mult).coerceIn(0.0, 1.0)
+        }
+        val obligationOn100k = rule.calculateObligation(
+            amount = 100_000.0,
+            isFriday = applyFriday,
+            isRamadan = applyRamadan
+        )
+        return (obligationOn100k / 100_000.0).coerceIn(0.0, 1.0)
+    }
+
+    LaunchedEffect(fridayEligible, ramadanEligible) {
+        var changed = false
+        var nextFriday = confirmFridayMultiplier
+        var nextRamadan = confirmRamadanMultiplier
+        if (!fridayEligible && nextFriday) {
+            nextFriday = false
+            confirmFridayMultiplier = false
+            changed = true
+        }
+        if (!ramadanEligible && nextRamadan) {
+            nextRamadan = false
+            confirmRamadanMultiplier = false
+            changed = true
+        }
+        if (changed && !hasUserEditedRate && !isSpecialFixedIncome) {
+            infaqRate = computeRuleRate(matchingIncomeRule, nextFriday, nextRamadan)
+        }
+    }
+
+    LaunchedEffect(matchingIncomeRule?.id, isIncome, selectedCategoryAccountId) {
+        if (isIncome && !isEditMode && !hasActiveDraft && !hasUserEditedRate && !isSpecialFixedIncome) {
+            infaqRate = computeRuleRate(
+                rule = matchingIncomeRule,
+                applyFriday = confirmFridayMultiplier && fridayEligible,
+                applyRamadan = confirmRamadanMultiplier && ramadanEligible
+            )
+        }
     }
 
     val amountValue = amountText.toDoubleOrNull() ?: 0.0
@@ -425,8 +596,7 @@ fun AddTransactionScreen(
         }
     }
 
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")) }
-    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale("id", "ID")) }
+    // Formatters centralized in AmanahFormatters
 
     val budgetForCategory = if (!isIncome) state.budgets.firstOrNull { it.accountId == selectedCategoryAccountId } else null
     val currentSpent = if (!isIncome) state.getMonthlySpentForAccount(selectedCategoryAccountId) else 0.0
@@ -496,7 +666,21 @@ fun AddTransactionScreen(
                 )
             }
         } else {
-            if (isEditMode && editEntryId != null) {
+            if (!isEditMode && isSplitMode) {
+                val parsedParts = splitAllocations.mapNotNull { (accId, amtStr) ->
+                    val v = amtStr.toDoubleOrNull() ?: 0.0
+                    if (v > 0.0) SplitCategoryAllocation(accId, v) else null
+                }
+                viewModel.recordSplitExpense(
+                    allocations = parsedParts,
+                    fromAccountId = selectedAssetAccountId,
+                    enableRoundUp = enableRoundUp,
+                    roundUpStep = roundUpStep,
+                    description = desc,
+                    date = selectedDate,
+                    receiptAttachment = receipt
+                )
+            } else if (isEditMode && editEntryId != null) {
                 viewModel.updateExpense(
                     entryId = editEntryId,
                     amount = amountValue,
@@ -523,7 +707,7 @@ fun AddTransactionScreen(
         }
         AppDebugLogger.logUserAction(
             "Pencatatan Transaksi",
-            "Menyimpan ${if (isSpecialEditMode) "Perubahan Jurnal (${existingEntry?.transactionType})" else if (isIncome) "Pemasukan" else "Pengeluaran"}: Rp ${amountValue.toLong()} ('$desc')"
+            "Menyimpan ${if (isSpecialEditMode) "Perubahan Jurnal (${existingEntry?.transactionType})" else if (isIncome) "Pemasukan" else if (isSplitMode) "Pengeluaran Split" else "Pengeluaran"}: Rp ${amountValue.toLong()} ('$desc')"
         )
         viewModel.clearTransactionDraft()
         onNavigateBack()
@@ -806,6 +990,24 @@ fun AddTransactionScreen(
             }
 
 
+            // 1b. Pintasan OCR Struk & Impor CSV Bank (On-Device, Tanpa Izin Storage Luas)
+            if (!isEditMode && !isRezekiNonTunai) {
+                AddTransactionOcrAndCsvShortcuts(
+                    isOcrScanning = isOcrScanning,
+                    ocrStatusMessage = ocrStatusMessage,
+                    onLaunchOcrScan = {
+                        AmanahHapticEngine.performKeyClick(haptic, context)
+                        ocrPhotoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onOpenCsvImport = {
+                        AmanahHapticEngine.performKeyClick(haptic, context)
+                        showCsvImportDialog = true
+                    }
+                )
+            }
+
             // 2. Dual-Calendar & Time Temporal Card (Tanggal & Waktu Transaksi)
             Card(
                 modifier = Modifier
@@ -864,7 +1066,7 @@ fun AddTransactionScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = dateFormat.format(selectedDate),
+                                    text = AmanahFormatters.formatDateShort(selectedDate),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
@@ -955,7 +1157,7 @@ fun AddTransactionScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = "${timeFormat.format(selectedDate)} WIB",
+                                        text = "${AmanahFormatters.formatTimeHm(selectedDate)} WIB",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -1088,6 +1290,39 @@ fun AddTransactionScreen(
                     }
                 )
             } else {
+                if (!isEditMode && !isSpecialEditMode) {
+                    com.example.presentation.components.QuickLogVoiceAndTemplatesBar(
+                        currentIsIncome = isIncome,
+                        currentAmount = amountValue,
+                        currentDescription = descriptionText,
+                        currentCategoryAccountId = selectedCategoryAccountId,
+                        currentAssetAccountId = selectedAssetAccountId,
+                        onApplyVoice = { parsed ->
+                            isIncome = parsed.isIncome
+                            amountText = parsed.amount.toLong().toString()
+                            descriptionText = parsed.description
+                            if (parsed.isInfaqHint) {
+                                selectedCategoryAccountId = state.accounts.firstOrNull { it.id == "acc_disbursed" }?.id
+                                    ?: selectedCategoryAccountId
+                            }
+                        },
+                        onApplyTemplate = { tpl ->
+                            isIncome = tpl.isIncome
+                            amountText = tpl.amount.toLong().toString()
+                            descriptionText = tpl.note.ifBlank { tpl.title }
+                            if (tpl.categoryAccountId.isNotBlank() && state.accounts.any { it.id == tpl.categoryAccountId }) {
+                                selectedCategoryAccountId = tpl.categoryAccountId
+                            }
+                            if (tpl.assetAccountId.isNotBlank() && state.accounts.any { it.id == tpl.assetAccountId }) {
+                                selectedAssetAccountId = tpl.assetAccountId
+                            }
+                        },
+                        onFeedback = { msg ->
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
+
                 // 3. Amount Field
                 OutlinedTextField(
                     value = amountText,
@@ -1135,7 +1370,7 @@ fun AddTransactionScreen(
                 )
             )
 
-            if (isSpecialEditMode && existingEntry != null) {
+            if (existingEntry != null && existingEntry.transactionType !in listOf("INFLOW", "INCOME", "EXPENSE")) {
                 val typeTitle = when (existingEntry.transactionType) {
                     "TRANSFER" -> "Mutasi Transfer Antar Kantong"
                     "INFAQ_PAYOUT" -> "Penyaluran Infaq / Tathhir"
@@ -1197,27 +1432,248 @@ fun AddTransactionScreen(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    TextButton(
-                        onClick = { showExpenseCustomizationSheet = true },
-                        modifier = Modifier.testTag("manage_expense_categories_shortcut_button")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Sesuaikan (${availableCategories.size} aktif)",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        if (!isEditMode) {
+                            FilterChip(
+                                selected = isSplitMode,
+                                onClick = {
+                                    AmanahHapticEngine.performKeyClick(haptic, context)
+                                    val next = !isSplitMode
+                                    isSplitMode = next
+                                    if (next && amountValue > 0.0 && splitAllocations.all { it.second.isBlank() }) {
+                                        val firstHalf = (amountValue / 2.0).toLong()
+                                        val secondHalf = amountValue.toLong() - firstHalf
+                                        val firstAcc = selectedCategoryAccountId
+                                        val secondAcc = availableCategories.firstOrNull { it.id != firstAcc }?.id ?: firstAcc
+                                        splitAllocations = listOf(
+                                            firstAcc to firstHalf.toString(),
+                                            secondAcc to secondHalf.toString()
+                                        )
+                                    }
+                                },
+                                label = { Text("Split Pos", fontSize = 11.sp) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.CallSplit,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("toggle_split_mode_button")
+                            )
+                        }
+                        TextButton(
+                            onClick = { showExpenseCustomizationSheet = true },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("manage_expense_categories_shortcut_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Sesuaikan (${availableCategories.size})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }
 
+            if (!isIncome && !isEditMode && isSplitMode) {
+                val splitSum = splitAllocations.sumOf { it.second.toDoubleOrNull() ?: 0.0 }
+                val effectiveTarget = if (amountValue > 0.0) amountValue else splitSum
+                val remainingToAllocate = effectiveTarget - splitSum
+                val isSplitBalanced = splitAllocations.count { (it.second.toDoubleOrNull() ?: 0.0) > 0.0 } >= 2 &&
+                    kotlin.math.abs(remainingToAllocate) < 1.0
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("split_category_card"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSplitBalanced) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                        else MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Pecah ke Beberapa Kategori (Split)",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = if (amountValue <= 0.0) {
+                                        "Total otomatis: Rp ${formatRupiah(splitSum)}"
+                                    } else if (kotlin.math.abs(remainingToAllocate) < 1.0) {
+                                        "Seimbang 100% (Rp ${formatRupiah(splitSum)})"
+                                    } else if (remainingToAllocate > 0.0) {
+                                        "Belum dialokasikan: Rp ${formatRupiah(remainingToAllocate)}"
+                                    } else {
+                                        "Kelebihan alokasi: Rp ${formatRupiah(-remainingToAllocate)}"
+                                    },
+                                    fontSize = 11.sp,
+                                    color = if (isSplitBalanced) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            if (amountValue > 0.0 && splitAllocations.isNotEmpty()) {
+                                TextButton(
+                                    onClick = {
+                                        val count = splitAllocations.size
+                                        val each = (amountValue / count).toLong()
+                                        val rem = amountValue.toLong() - (each * count)
+                                        splitAllocations = splitAllocations.mapIndexed { idx, pair ->
+                                            pair.first to (if (idx == 0) each + rem else each).toString()
+                                        }
+                                    },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text("Bagi Rata", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        splitAllocations.forEachIndexed { idx, (rowAccId, rowAmtText) ->
+                            var rowExpanded by remember { mutableStateOf(false) }
+                            val rowAccName = state.getAccount(rowAccId)?.name ?: "Pilih Kategori"
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ExposedDropdownMenuBox(
+                                    expanded = rowExpanded,
+                                    onExpandedChange = { rowExpanded = !rowExpanded },
+                                    modifier = Modifier.weight(1.1f)
+                                ) {
+                                    OutlinedTextField(
+                                        value = rowAccName,
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        singleLine = true,
+                                        label = { Text("Pos ${idx + 1}", fontSize = 10.sp) },
+                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = rowExpanded) },
+                                        modifier = Modifier
+                                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                            .fillMaxWidth()
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = rowExpanded,
+                                        onDismissRequest = { rowExpanded = false }
+                                    ) {
+                                        availableCategories.forEach { acc ->
+                                            DropdownMenuItem(
+                                                text = { Text(acc.name, fontSize = 12.sp) },
+                                                onClick = {
+                                                    splitAllocations = splitAllocations.mapIndexed { i, p ->
+                                                        if (i == idx) acc.id to p.second else p
+                                                    }
+                                                    rowExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = rowAmtText,
+                                    onValueChange = { raw ->
+                                        val clean = raw.filter { it.isDigit() }
+                                        splitAllocations = splitAllocations.mapIndexed { i, p ->
+                                            if (i == idx) p.first to clean else p
+                                        }
+                                        if (amountText.isBlank() || amountValue <= 0.0) {
+                                            val newSum = splitAllocations.mapIndexed { i, p ->
+                                                if (i == idx) (clean.toDoubleOrNull() ?: 0.0) else (p.second.toDoubleOrNull() ?: 0.0)
+                                            }.sum()
+                                            if (newSum > 0.0) {
+                                                amountText = newSum.toLong().toString()
+                                            }
+                                        }
+                                    },
+                                    label = { Text("Nominal", fontSize = 10.sp) },
+                                    prefix = { Text("Rp", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier
+                                        .weight(0.95f)
+                                        .testTag("split_amount_input_$idx")
+                                )
+
+                                if (splitAllocations.size > 2) {
+                                    IconButton(
+                                        onClick = {
+                                            splitAllocations = splitAllocations.filterIndexed { i, _ -> i != idx }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Hapus baris split",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val nextAcc = availableCategories.firstOrNull { acc ->
+                                        splitAllocations.none { it.first == acc.id }
+                                    }?.id ?: (availableCategories.firstOrNull()?.id ?: "acc_living")
+                                    val remHint = if (remainingToAllocate > 0.0) remainingToAllocate.toLong().toString() else ""
+                                    splitAllocations = splitAllocations + (nextAcc to remHint)
+                                },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("add_split_row_button")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Tambah Pos", fontSize = 11.sp)
+                            }
+                            if (amountValue <= 0.0 && splitSum > 0.0) {
+                                TextButton(
+                                    onClick = { amountText = splitSum.toLong().toString() },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text("Set Total = Rp ${formatRupiah(splitSum)}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
             ExposedDropdownMenuBox(
                 expanded = categoryDropdownExpanded,
                 onExpandedChange = { categoryDropdownExpanded = !categoryDropdownExpanded }
@@ -1238,7 +1694,7 @@ fun AddTransactionScreen(
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant
                     ),
                     modifier = Modifier
-                        .menuAnchor()
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                         .fillMaxWidth()
                         .testTag("category_dropdown")
                 )
@@ -1295,6 +1751,7 @@ fun AddTransactionScreen(
                     }
                 }
             }
+            }
 
             // 5. Multi-Kantong Rekening (Sumber Dana / Rekening Masuk)
             // Prioritas 1:1 Sinkronisasi dengan Multi-Kantong Aktif Pengguna
@@ -1326,6 +1783,7 @@ fun AddTransactionScreen(
                             WalletType.E_WALLET -> Icons.Default.QrCode
                             WalletType.GOLD_ASSET -> Icons.Default.Savings
                             WalletType.SPECIAL_SAVINGS -> Icons.Default.CreditCard
+                            WalletType.ZAKAT_MANDATORY -> Icons.Default.VerifiedUser
                             else -> Icons.Default.AccountBalanceWallet
                         }
                         val iconTint = if (currentSelectedWallet != null) Color(currentSelectedWallet.colorHex) else MaterialTheme.colorScheme.primary
@@ -1346,7 +1804,7 @@ fun AddTransactionScreen(
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant
                     ),
                     modifier = Modifier
-                        .menuAnchor()
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                         .fillMaxWidth()
                         .testTag("asset_dropdown")
                 )
@@ -1381,6 +1839,7 @@ fun AddTransactionScreen(
                                 WalletType.E_WALLET -> Icons.Default.QrCode
                                 WalletType.GOLD_ASSET -> Icons.Default.Savings
                                 WalletType.SPECIAL_SAVINGS -> Icons.Default.CreditCard
+                                WalletType.ZAKAT_MANDATORY -> Icons.Default.VerifiedUser
                                 else -> Icons.Default.AccountBalanceWallet
                             }
 
@@ -1718,6 +2177,192 @@ fun AddTransactionScreen(
                         if (selectedCategoryAccountId != "acc_rikaz" && selectedCategoryAccountId != "acc_syubhat") {
                             Spacer(modifier = Modifier.height(10.dp))
 
+                            // Saran & Konfirmasi Sukarela Pengali Aturan Infaq (Berkah Jumat / 2x Ramadhan)
+                            if (fridayEligible || ramadanEligible || isFriday || isRamadan) {
+                                val fullSuggestedRate = computeRuleRate(
+                                    rule = matchingIncomeRule,
+                                    applyFriday = fridayEligible,
+                                    applyRamadan = ramadanEligible
+                                )
+                                val fullSuggestedPctLabel = String.format(Locale.US, "%.1f", fullSuggestedRate * 100).removeSuffix(".0")
+                                val basePctLabel = String.format(Locale.US, "%.1f", baseRuleRate * 100).removeSuffix(".0")
+                                val allEligibleConfirmed = (!fridayEligible || confirmFridayMultiplier) &&
+                                    (!ramadanEligible || confirmRamadanMultiplier) &&
+                                    (fridayEligible || ramadanEligible)
+
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (confirmFridayMultiplier || confirmRamadanMultiplier)
+                                            MaterialTheme.colorScheme.primary
+                                        else
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("income_rule_multiplier_card")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = if (fridayEligible || ramadanEligible) {
+                                                    "Opsi Pengali Keutamaan (${matchingIncomeRule?.title ?: "Aturan Infaq"})"
+                                                } else {
+                                                    "Info Tanggal Keutamaan"
+                                                },
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+
+                                        if (fridayEligible || ramadanEligible) {
+                                            val bonusParts = buildList {
+                                                if (fridayEligible) add("Berkah Jumat (+50%)")
+                                                if (ramadanEligible) add("2x Ramadhan")
+                                            }.joinToString(" & ")
+
+                                            Text(
+                                                text = buildString {
+                                                    append("Terdeteksi $bonusParts sesuai Aturan Infaq. ")
+                                                    append("Tarif dasar $basePctLabel% → saran $fullSuggestedPctLabel%")
+                                                    if (amountValue > 0.0) {
+                                                        append(" (Rp ${formatRupiah(amountValue * fullSuggestedRate)})")
+                                                    }
+                                                    append(". Konfirmasikan pilihan Anda (opsional, tanpa paksaan):")
+                                                },
+                                                fontSize = 10.5.sp,
+                                                lineHeight = 14.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+
+                                            @OptIn(ExperimentalLayoutApi::class)
+                                            androidx.compose.foundation.layout.FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (fridayEligible) {
+                                                    FilterChip(
+                                                        selected = confirmFridayMultiplier,
+                                                        onClick = {
+                                                            val next = !confirmFridayMultiplier
+                                                            confirmFridayMultiplier = next
+                                                            hasUserEditedRate = false
+                                                            infaqRate = computeRuleRate(
+                                                                rule = matchingIncomeRule,
+                                                                applyFriday = next,
+                                                                applyRamadan = confirmRamadanMultiplier && ramadanEligible
+                                                            )
+                                                        },
+                                                        label = { Text("Berkah Jumat +50%", fontSize = 11.sp) },
+                                                        leadingIcon = if (confirmFridayMultiplier) {
+                                                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                                        } else null,
+                                                        modifier = Modifier
+                                                            .defaultMinSize(minHeight = 48.dp)
+                                                            .testTag("confirm_friday_multiplier_chip")
+                                                    )
+                                                }
+                                                if (ramadanEligible) {
+                                                    FilterChip(
+                                                        selected = confirmRamadanMultiplier,
+                                                        onClick = {
+                                                            val next = !confirmRamadanMultiplier
+                                                            confirmRamadanMultiplier = next
+                                                            hasUserEditedRate = false
+                                                            infaqRate = computeRuleRate(
+                                                                rule = matchingIncomeRule,
+                                                                applyFriday = confirmFridayMultiplier && fridayEligible,
+                                                                applyRamadan = next
+                                                            )
+                                                        },
+                                                        label = { Text("2x Ramadhan", fontSize = 11.sp) },
+                                                        leadingIcon = if (confirmRamadanMultiplier) {
+                                                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                                        } else null,
+                                                        modifier = Modifier
+                                                            .defaultMinSize(minHeight = 48.dp)
+                                                            .testTag("confirm_ramadan_multiplier_chip")
+                                                    )
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = if (confirmFridayMultiplier || confirmRamadanMultiplier) {
+                                                        "Diterapkan atas konfirmasi Anda"
+                                                    } else {
+                                                        "Belum diaktifkan (pakai tarif pilihan Anda)"
+                                                    },
+                                                    fontSize = 10.sp,
+                                                    color = if (confirmFridayMultiplier || confirmRamadanMultiplier) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                TextButton(
+                                                    onClick = {
+                                                        if (allEligibleConfirmed) {
+                                                            confirmFridayMultiplier = false
+                                                            confirmRamadanMultiplier = false
+                                                            hasUserEditedRate = false
+                                                            infaqRate = baseRuleRate
+                                                        } else {
+                                                            confirmFridayMultiplier = fridayEligible
+                                                            confirmRamadanMultiplier = ramadanEligible
+                                                            hasUserEditedRate = false
+                                                            infaqRate = fullSuggestedRate
+                                                        }
+                                                    },
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("toggle_all_multiplier_btn")
+                                                ) {
+                                                    Text(
+                                                        text = if (allEligibleConfirmed) "Kembali ke $basePctLabel%" else "Terapkan $fullSuggestedPctLabel%",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            val momentText = buildList {
+                                                if (isFriday && !ruleAllowsFriday) add("Hari Jumat")
+                                                if (isRamadan && !ruleAllowsRamadan) add("Bulan Ramadhan")
+                                            }.joinToString(" & ")
+                                            Text(
+                                                text = "Terdeteksi $momentText, namun pengali otomatis sedang dinonaktifkan di pengaturan Aturan Infaq (${matchingIncomeRule?.title ?: "Aktif"}). Anda tetap dapat mengatur persentase secara manual di bawah.",
+                                                fontSize = 10.sp,
+                                                lineHeight = 14.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+
                             // Preset percentage chips
                             Text("Pilihan Persentase Infaq:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(6.dp))
@@ -1740,7 +2385,12 @@ fun AddTransactionScreen(
                                         border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clickable { infaqRate = rate }
+                                            .clickable {
+                                                infaqRate = rate
+                                                hasUserEditedRate = true
+                                                confirmFridayMultiplier = false
+                                                confirmRamadanMultiplier = false
+                                            }
                                             .testTag("infaq_preset_${label}")
                                     ) {
                                         Box(
@@ -1773,8 +2423,14 @@ fun AddTransactionScreen(
                                         val parsed = clean.toDoubleOrNull()
                                         if (parsed != null) {
                                             infaqRate = (parsed.coerceIn(0.0, 100.0)) / 100.0
+                                            hasUserEditedRate = true
+                                            confirmFridayMultiplier = false
+                                            confirmRamadanMultiplier = false
                                         } else if (clean.isEmpty()) {
                                             infaqRate = 0.0
+                                            hasUserEditedRate = true
+                                            confirmFridayMultiplier = false
+                                            confirmRamadanMultiplier = false
                                         }
                                     },
                                     textStyle = androidx.compose.ui.text.TextStyle(
@@ -1804,7 +2460,12 @@ fun AddTransactionScreen(
 
                             Slider(
                                 value = infaqRate.toFloat(),
-                                onValueChange = { infaqRate = (Math.round(it * 200.0) / 200.0).coerceIn(0.0, 1.0) },
+                                onValueChange = {
+                                    infaqRate = (Math.round(it * 200.0) / 200.0).coerceIn(0.0, 1.0)
+                                    hasUserEditedRate = true
+                                    confirmFridayMultiplier = false
+                                    confirmRamadanMultiplier = false
+                                },
                                 valueRange = 0.0f..1.0f,
                                 colors = SliderDefaults.colors(
                                     thumbColor = MaterialTheme.colorScheme.primary,
@@ -2058,282 +2719,21 @@ fun AddTransactionScreen(
                     .testTag("description_input")
             )
 
-            // 7b. Bukti Transaksi & Kuitansi Digital (Receipt Attachment)
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(12.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, if (attachReceipt) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "🧾 Bukti Transaksi / Kuitansi Digital",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (attachReceipt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Lampirkan nota, bukti transfer, atau struk QRIS",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = attachReceipt,
-                            onCheckedChange = { attachReceipt = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.primary,
-                                checkedTrackColor = EmeraldDark
-                            ),
-                            modifier = Modifier.testTag("attach_receipt_switch")
-                        )
-                    }
-
-                    if (attachReceipt) {
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        ExposedDropdownMenuBox(
-                            expanded = receiptTypeDropdownExpanded,
-                            onExpandedChange = { receiptTypeDropdownExpanded = it }
-                        ) {
-                            OutlinedTextField(
-                                value = receiptType.displayName,
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("Tipe Bukti", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = receiptTypeDropdownExpanded) },
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant
-                                ),
-                                modifier = Modifier
-                                    .menuAnchor()
-                                    .fillMaxWidth()
-                            )
-                            ExposedDropdownMenu(
-                                expanded = receiptTypeDropdownExpanded,
-                                onDismissRequest = { receiptTypeDropdownExpanded = false },
-                                modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                            ) {
-                                ReceiptType.values().forEach { type ->
-                                    DropdownMenuItem(
-                                        text = { Text(type.displayName, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) },
-                                        onClick = {
-                                            receiptType = type
-                                            receiptTypeDropdownExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        OutlinedTextField(
-                            value = receiptMerchant,
-                            onValueChange = { receiptMerchant = it },
-                            label = { Text("Nama Toko / Merchant / Pihak Kedua", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                            placeholder = { Text("cth: Toko Berkah Barakah, BAZNAS, PT PLN", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("receipt_merchant_input")
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        OutlinedTextField(
-                            value = receiptRefNumber,
-                            onValueChange = { receiptRefNumber = it },
-                            label = { Text("No. Resi / Invoice / Ref Transaksi", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                            placeholder = { Text("cth: INV/2026/08/99812", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("receipt_ref_input")
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Physical Receipt Photo Preview & Dual Pickers (Camera & Gallery)
-                        var tempCameraFile by remember { mutableStateOf<File?>(null) }
-                        val cameraLauncher = rememberLauncherForActivityResult(
-                            contract = ActivityResultContracts.TakePicture()
-                        ) { success ->
-                            if (success && tempCameraFile != null && tempCameraFile!!.exists()) {
-                                val savedPath = ReceiptImageStorage.saveImageFile(context, tempCameraFile!!)
-                                if (savedPath != null) {
-                                    receiptImagePath = savedPath
-                                }
-                                tempCameraFile?.delete()
-                            }
-                        }
-
-                        val cameraPermissionLauncher = rememberLauncherForActivityResult(
-                            contract = ActivityResultContracts.RequestPermission()
-                        ) { isGranted ->
-                            if (isGranted) {
-                                val pair = ReceiptImageStorage.createCameraTempUri(context)
-                                if (pair != null) {
-                                    tempCameraFile = pair.second
-                                    cameraLauncher.launch(pair.first)
-                                }
-                            } else {
-                                android.widget.Toast.makeText(context, "Izin kamera diperlukan untuk memotret struk belanja", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        }
-
-                        val onLaunchCamera: () -> Unit = {
-                            val hasCameraPermission = androidx.core.content.ContextCompat.checkSelfPermission(
-                                context,
-                                android.Manifest.permission.CAMERA
-                            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-
-                            if (hasCameraPermission) {
-                                val pair = ReceiptImageStorage.createCameraTempUri(context)
-                                if (pair != null) {
-                                    tempCameraFile = pair.second
-                                    cameraLauncher.launch(pair.first)
-                                }
-                            } else {
-                                cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
-                            }
-                        }
-
-                        val directImagePicker = rememberLauncherForActivityResult(
-                            contract = ActivityResultContracts.PickVisualMedia()
-                        ) { uri: Uri? ->
-                            if (uri != null) {
-                                val savedPath = ReceiptImageStorage.saveImageFromUri(context, uri)
-                                if (savedPath != null) {
-                                    receiptImagePath = savedPath
-                                }
-                            }
-                        }
-
-                        if (!receiptImagePath.isNullOrBlank() && File(receiptImagePath!!).exists()) {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                            ) {
-                                Column(modifier = Modifier.padding(8.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Foto Fisik Tersimpan", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            IconButton(
-                                                onClick = onLaunchCamera,
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Icon(Icons.Default.CameraAlt, contentDescription = "Foto Ulang Kamera", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                            }
-                                            IconButton(
-                                                onClick = {
-                                                    directImagePicker.launch(
-                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                                    )
-                                                },
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Icon(Icons.Default.PhotoLibrary, contentDescription = "Ganti dari Galeri", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
-                                            }
-                                            IconButton(
-                                                onClick = {
-                                                    ReceiptImageStorage.deleteImageFile(receiptImagePath)
-                                                    receiptImagePath = null
-                                                },
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Icon(Icons.Default.Delete, contentDescription = "Hapus Foto", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                                            }
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    AsyncImage(
-                                        model = File(receiptImagePath!!),
-                                        contentDescription = "Foto Struk Fisik",
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(180.dp)
-                                            .clip(RoundedCornerShape(8.dp)),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                }
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = onLaunchCamera,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("take_receipt_photo_camera_button"),
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                                ) {
-                                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Foto Kamera", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-
-                                OutlinedButton(
-                                    onClick = {
-                                        directImagePicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("attach_receipt_photo_button"),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
-                                ) {
-                                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Pilih Galeri", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            // 7b. Bukti Transaksi & Kuitansi Digital (Diekstrak ke AddTransactionReceiptSection.kt)
+            AddTransactionReceiptCard(
+                attachReceipt = attachReceipt,
+                onAttachReceiptChange = { attachReceipt = it },
+                receiptType = receiptType,
+                onReceiptTypeChange = { receiptType = it },
+                receiptMerchant = receiptMerchant,
+                onReceiptMerchantChange = { receiptMerchant = it },
+                receiptRefNumber = receiptRefNumber,
+                onReceiptRefNumberChange = { receiptRefNumber = it },
+                receiptImagePath = receiptImagePath,
+                onReceiptImagePathChange = { receiptImagePath = it },
+                isOcrScanning = isOcrScanning,
+                onRescanSavedReceipt = rescanSavedReceiptFile
+            )
 
             if (errorMessage != null) {
                 Text(
@@ -2349,7 +2749,23 @@ fun AddTransactionScreen(
             Button(
                 onClick = {
                     AmanahHapticEngine.performButtonClick(haptic, context)
-                    if (amountValue <= 0.0) {
+                    if (!isSpecialEditMode && !isIncome && !isEditMode && isSplitMode) {
+                        val validParts = splitAllocations.mapNotNull { (accId, amtStr) ->
+                            val v = amtStr.toDoubleOrNull() ?: 0.0
+                            if (v > 0.0) accId to v else null
+                        }
+                        val splitSum = validParts.sumOf { it.second }
+                        if (validParts.size < 2) {
+                            errorMessage = "Mode Split memerlukan minimal 2 kategori dengan nominal > 0"
+                            return@Button
+                        }
+                        if (amountValue <= 0.0 && splitSum > 0.0) {
+                            amountText = splitSum.toLong().toString()
+                        } else if (kotlin.math.abs(amountValue - splitSum) >= 1.0) {
+                            errorMessage = "Total pecahan split (Rp ${formatRupiah(splitSum)}) harus sama dengan Nominal Transaksi (Rp ${formatRupiah(amountValue)})"
+                            return@Button
+                        }
+                    } else if (amountValue <= 0.0) {
                         errorMessage = "Masukkan nominal transaksi yang lebih besar dari 0"
                         return@Button
                     }
@@ -2591,404 +3007,51 @@ fun AddTransactionScreen(
 
     if (showDeficitBlockedDialog) {
         val currentAsset = state.getAccount(selectedAssetAccountId)
-        AlertDialog(
-            onDismissRequest = { showDeficitBlockedDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(16.dp),
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.Block,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(36.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = "Saldo Kas/Bank Tidak Mencukupi!",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Pengeluaran ini tidak dapat disimpan karena 'Proteksi Saldo Defisit' aktif dan nominal melebihi sisa saldo fisik pada akun kas/bank yang dipilih.",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Sumber Dana:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(currentSelectedWallet?.name ?: currentAsset?.name ?: "Akun Kas", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Saldo Tersedia:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Rp ${formatRupiah(effectiveAvailableBalance)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Nominal Pengeluaran:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Rp ${formatRupiah(amountValue)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                            }
-                            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Kekurangan Dana (Defisit):", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                                Text("-Rp ${formatRupiah(deficitAmount)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = "💡 Prinsip Syariah: Kas riil tidak dapat dibelanjakan melebihi saldo fisik yang ada tanpa adanya akad pinjaman/talangan (Qardh). Proteksi Saldo Defisit menjaga akuntabilitas keuangan Anda.",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-
-                    Text(
-                        text = "ℹ️ Jika Anda ingin mengizinkan pencatatan hingga saldo bernilai minus, Anda dapat menonaktifkan proteksi ini di menu Pengaturan Kas Mukmin.",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { showDeficitBlockedDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.testTag("deficit_blocked_dismiss_button")
-                ) {
-                    Text("Mengerti & Sesuaikan", fontWeight = FontWeight.Bold)
-                }
-            },
-            modifier = Modifier.testTag("deficit_blocked_dialog")
+        DeficitBlockedDialog(
+            sourceName = currentSelectedWallet?.name ?: currentAsset?.name ?: "Akun Kas",
+            availableBalance = effectiveAvailableBalance,
+            expenseAmount = amountValue,
+            deficitAmount = deficitAmount,
+            onDismiss = { showDeficitBlockedDialog = false }
         )
     }
 
     if (showDeficitWarningConfirmDialog) {
         val currentAsset = state.getAccount(selectedAssetAccountId)
-        AlertDialog(
-            onDismissRequest = { showDeficitWarningConfirmDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(16.dp),
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(36.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = "Konfirmasi: Saldo Akan Bernilai Minus",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Pengeluaran ini melebihi saldo kas/bank fisik yang ada. Karena Proteksi Saldo Defisit dinonaktifkan, transaksi ini akan mengakibatkan saldo akun menjadi minus.",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Sumber Dana:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(currentSelectedWallet?.name ?: currentAsset?.name ?: "Akun Kas", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Saldo Saat Ini:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Rp ${formatRupiah(effectiveAvailableBalance)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Nominal Pengeluaran:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Rp ${formatRupiah(amountValue)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                            }
-                            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Saldo Setelah Transaksi:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                                Text("-Rp ${formatRupiah(deficitAmount)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = "Apakah Anda yakin ingin tetap menyimpan transaksi ini dan membiarkan akun kas bersaldo negatif?",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+        DeficitWarningConfirmDialog(
+            sourceName = currentSelectedWallet?.name ?: currentAsset?.name ?: "Akun Kas",
+            currentBalance = effectiveAvailableBalance,
+            expenseAmount = amountValue,
+            deficitAmount = deficitAmount,
+            onDismiss = { showDeficitWarningConfirmDialog = false },
+            onConfirmProceed = {
+                showDeficitWarningConfirmDialog = false
+                if (willExceedBudget) {
+                    showOverBudgetWarningDialog = true
+                } else {
+                    executeSaveTransaction()
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDeficitWarningConfirmDialog = false
-                        if (willExceedBudget) {
-                            showOverBudgetWarningDialog = true
-                        } else {
-                            executeSaveTransaction()
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("deficit_confirm_proceed_button")
-                ) {
-                    Text("Tetap Lanjutkan (Izinkan Minus)", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showDeficitWarningConfirmDialog = false },
-                    modifier = Modifier.testTag("deficit_confirm_cancel_button")
-                ) {
-                    Text("Batal & Sesuaikan", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            modifier = Modifier.testTag("deficit_warning_confirm_dialog")
+            }
         )
     }
 
     if (showRikazDalilDialog) {
-        AlertDialog(
-            onDismissRequest = { showRikazDalilDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(16.dp),
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.Verified,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(36.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = "Dasar Hukum: Kewajiban 20% Harta Rikaz",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    androidx.compose.material3.Surface(
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Hadits Shahih Bukhari & Muslim",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "«... وَفِي الرِّكَازِ الْخُمُسُ»",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text(
-                                text = "\"Dan pada rikaz (harta temuan/karun purbakala), kewajiban zakatnya adalah seperlima (20%).\"\n— HR. Bukhari No. 1499 & HR. Muslim No. 1710",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 16.sp
-                            )
-                        }
-                    }
-
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Kaidah Fiqih & Regulasi Resmi:",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                            Text(
-                                text = "1. Sesuai Peraturan Menteri Agama (PMA) No. 52/2014 Pasal 24 & Kesepakatan 4 Mazhab, zakat rikaz adalah 20% (Al-Khumus).\n2. Wajib ditunaikan seketika saat harta ditemukan tanpa mensyaratkan berlalunya waktu satu tahun (Haul).\n3. Sisa 80% adalah hak halal penemu setelah 20% disalurkan kepada mustahiq/fakir miskin.",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                lineHeight = 16.sp
-                            )
-                        }
-                    }
-
-                    androidx.compose.material3.Surface(
-                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.08f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "Catatan Penting: Rikaz vs Luqathah",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                            Text(
-                                text = "Ketentuan 20% ini khusus untuk harta karun kuno tak bertuan (Rikaz). Adapun barang hilang/tercecer milik orang lain di masa sekarang disebut Luqathah dan wajib diumumkan selama 1 tahun, bukan dipotong 20%.",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 15.sp
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { showRikazDalilDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Text("Saya Paham")
-                }
-            },
-            dismissButton = {
-                androidx.compose.material3.OutlinedButton(
-                    onClick = {
-                        showRikazDalilDialog = false
-                        onNavigateToFatwa()
-                    }
-                ) {
-                    Text("Buka Ensiklopedia Fiqih")
-                }
-            }
+        RikazDalilDialog(
+            onDismiss = { showRikazDalilDialog = false },
+            onNavigateToFatwa = onNavigateToFatwa
         )
     }
 
-
-if (showNumpadBottomSheet) {
-        // Local state for the calculator
-        var expression by remember { mutableStateOf(amountText.ifEmpty { "0" }) }
-        
-        fun evaluateMath(expr: String): String {
-            try {
-                // Remove spaces and evaluate basic left-to-right math
-                var cleanExpr = expr.replace(" ", "").replace("Rp", "")
-                if (cleanExpr.isEmpty()) return "0"
-                
-                // Very basic sequential evaluator
-                val tokens = mutableListOf<String>()
-                var currentNum = ""
-                for (char in cleanExpr) {
-                    if (char == '+' || char == '-' || char == '×' || char == '÷') {
-                        if (currentNum.isNotEmpty()) tokens.add(currentNum)
-                        tokens.add(char.toString())
-                        currentNum = ""
-                    } else {
-                        currentNum += char
-                    }
-                }
-                if (currentNum.isNotEmpty()) tokens.add(currentNum)
-                
-                if (tokens.isEmpty()) return "0"
-                
-                var result = tokens[0].toDoubleOrNull() ?: 0.0
-                var i = 1
-                while (i < tokens.size - 1) {
-                    val op = tokens[i]
-                    val nextNum = tokens[i+1].toDoubleOrNull() ?: 0.0
-                    when (op) {
-                        "+" -> result += nextNum
-                        "-" -> result -= nextNum
-                        "×" -> result *= nextNum
-                        "÷" -> if (nextNum != 0.0) result /= nextNum
-                    }
-                    i += 2
-                }
-                // Return as long string to avoid scientific notation
-                val longRes = result.toLong()
-                return if (longRes < 0) "0" else longRes.toString()
-            } catch (e: Exception) {
-                return "0"
+    if (showNumpadBottomSheet) {
+        TransactionNumpadBottomSheet(
+            initialAmountText = amountText,
+            onDismiss = { showNumpadBottomSheet = false },
+            onConfirmAmount = { finalResult ->
+                amountText = finalResult
+                errorMessage = null
+                showNumpadBottomSheet = false
             }
-        }
-
-        ModalBottomSheet(
-            onDismissRequest = { showNumpadBottomSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = expression,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(vertical = 16.dp)
-                )
-                
-                AmanahNumpad(
-                    onNumberClick = { num ->
-                        if (expression == "0") {
-                            expression = num.toString()
-                        } else {
-                            if (expression.length < 25) {
-                                expression += num.toString()
-                            }
-                        }
-                    },
-                    onZeroZeroZeroClick = {
-                        if (expression == "0" || expression.isEmpty()) {
-                            expression = "0"
-                        } else {
-                            val lastChar = expression.lastOrNull()
-                            if (lastChar != null && lastChar.isDigit() && expression.length < 22) {
-                                expression += "000"
-                            }
-                        }
-                    },
-                    onClearClick = {
-                        expression = "0"
-                    },
-                    onBackspaceClick = {
-                        if (expression.isNotEmpty()) {
-                            expression = expression.dropLast(1)
-                            if (expression.isEmpty()) expression = "0"
-                        }
-                    },
-                    onOperatorClick = { op ->
-                        val lastChar = expression.lastOrNull()
-                        if (lastChar != null && lastChar.isDigit()) {
-                            expression += op
-                        } else if (lastChar != null && lastChar in listOf('+', '-', '×', '÷')) {
-                            // Replace last operator
-                            expression = expression.dropLast(1) + op
-                        }
-                    },
-                    onDoneClick = { 
-                        val finalResult = evaluateMath(expression)
-                        amountText = finalResult
-                        errorMessage = null
-                        showNumpadBottomSheet = false 
-                    }
-                )
-                Spacer(modifier = Modifier.height(32.dp))
-            }
-        }
+        )
     }
 
     if (showAddWalletSheet) {
@@ -3026,6 +3089,21 @@ if (showNumpadBottomSheet) {
             },
             onDeleteCustomCategory = { viewModel.deleteCustomExpenseCategory(it) },
             onResetToDefault = { viewModel.resetExpenseCategoriesToDefault() }
+        )
+    }
+
+    if (showCsvImportDialog) {
+        CsvImportPreviewDialog(
+            wallets = state.wallets,
+            accounts = state.accounts,
+            hijriOffsetDays = state.selectedHijriOffset,
+            defaultInfaqRate = state.defaultInfaqRate,
+            onDismiss = { showCsvImportDialog = false },
+            onConfirmImport = { importedEntries ->
+                viewModel.importBatchJournalEntries(importedEntries)
+                showCsvImportDialog = false
+                onNavigateBack()
+            }
         )
     }
 }

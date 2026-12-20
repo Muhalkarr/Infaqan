@@ -71,7 +71,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,7 +102,7 @@ fun DebugTerminalScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val allLogs by AppDebugLogger.logsState.collectAsState()
+    val allLogs by AppDebugLogger.logsState.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedLevelFilter by remember { mutableStateOf<DebugLogLevel?>(null) }

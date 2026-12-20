@@ -20,11 +20,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.RestartAlt
@@ -50,7 +50,7 @@ import com.example.ui.theme.isTactical
 import com.example.ui.theme.TacticalSubScreenHeader
 import com.example.ui.theme.CyberNeonGreen
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,8 +81,7 @@ import com.example.presentation.screens.settings.SecuritySettingsSection
 import com.example.presentation.screens.settings.TextScaleSettingsSection
 import com.example.presentation.screens.settings.ThemeContrastSettingsSection
 import com.example.presentation.screens.settings.ZakatNisabSettingsSection
-import java.text.NumberFormat
-import java.util.Locale
+import com.example.core.util.AmanahFormatters
 
 private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     ALL("Semua", Icons.Default.Tune),
@@ -96,7 +95,7 @@ private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     BUDGET("Anggaran & Israf", Icons.Default.PieChart),
     RECURRING("Transaksi Rutin", Icons.Default.Schedule),
     SECURITY("Keamanan & PIN", Icons.Default.Shield),
-    MAINTENANCE("Edukasi & Data", Icons.Default.MenuBook)
+    MAINTENANCE("Edukasi & Data", Icons.AutoMirrored.Filled.MenuBook)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -109,6 +108,7 @@ fun CentralSettingsScreen(
     onNavigateToMultiWallet: () -> Unit = {},
     onNavigateToIbadahGoals: () -> Unit = {},
     onNavigateToZakatHub: () -> Unit = {},
+    onNavigateToZakatMaalAccount: () -> Unit = {},
     onNavigateToBackupRestore: () -> Unit = {},
     onNavigateToQardh: () -> Unit = {},
     onNavigateToAmilDirectory: () -> Unit = {},
@@ -117,12 +117,13 @@ fun CentralSettingsScreen(
     onNavigateToDebugTerminal: () -> Unit = {},
     onNavigateToShariahRules: () -> Unit = {},
     onNavigateToNotificationSettings: () -> Unit = {},
+    onNavigateToVersionHistory: () -> Unit = {},
     onOpenDrawer: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+    val nf = AmanahFormatters.numberFormat()
 
     var selectedCategory by remember { mutableStateOf(SettingsCategory.ALL) }
 
@@ -382,7 +383,8 @@ fun CentralSettingsScreen(
                         nf = nf,
                         onEditGoldPriceClick = { showEditGoldPriceDialog = true },
                         onNavigateToShariahRules = onNavigateToShariahRules,
-                        onSetHijriOffset = { viewModel.setHijriOffset(it) }
+                        onSetHijriOffset = { viewModel.setHijriOffset(it) },
+                        onNavigateToZakatMaalAccount = onNavigateToZakatMaalAccount
                     )
                 }
 
@@ -427,6 +429,7 @@ fun CentralSettingsScreen(
                         onNavigateToInteractiveGuide = onNavigateToInteractiveGuide,
                         onNavigateToBackupRestore = onNavigateToBackupRestore,
                         onNavigateToDebugTerminal = onNavigateToDebugTerminal,
+                        onNavigateToVersionHistory = onNavigateToVersionHistory,
                         onRequestResetConfirmation = { showResetConfirmationDialog = true },
                         onLoadDummyData = {
                             viewModel.loadDummyData()

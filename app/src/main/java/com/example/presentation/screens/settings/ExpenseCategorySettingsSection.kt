@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -34,8 +36,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restaurant
@@ -497,6 +499,7 @@ fun AddExpenseCategoryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnClickOutside = nameText.isBlank() && descText.isBlank()),
         title = {
             Text(
                 text = if (isTactical) "// TAMBAH KATEGORI BARU" else "Tambah Kategori Pengeluaran",
@@ -600,6 +603,7 @@ fun ExpenseCategoryQuickBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
                 .testTag("expense_category_quick_bottom_sheet")
         ) {
@@ -644,6 +648,6 @@ private fun getExpenseIcon(accountId: String): ImageVector {
         "acc_other_exp" -> Icons.Default.Category
         "acc_disbursed" -> Icons.Default.VolunteerActivism
         "acc_sedekah_extra" -> Icons.Default.CardGiftcard
-        else -> Icons.Default.Label
+        else -> Icons.AutoMirrored.Filled.Label
     }
 }

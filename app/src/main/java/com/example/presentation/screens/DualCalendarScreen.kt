@@ -81,11 +81,10 @@ import com.example.core.calendar.DualCalendarDay
 import com.example.core.calendar.HijriCalendarEngine
 import com.example.core.calendar.HijriDate
 import com.example.core.state.AmanahLedgerViewModel
+import com.example.core.util.AmanahFormatters
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToInt
 
 private enum class CalendarDayFilter {
@@ -106,7 +105,7 @@ fun DualCalendarScreen(
     BackHandler { onNavigateBack() }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = AmanahFormatters.numberFormat()
     val todayCal = remember { Calendar.getInstance() }
 
     // State navigasi bulan/tahun Masehi aktif
@@ -157,13 +156,12 @@ fun DualCalendarScreen(
     }
 
     // Map transaksi per hari (key: "yyyy-MM-dd")
-    val dayKeyFormatter = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     val transactionsByDateKey = remember(uiState.journalEntries) {
-        uiState.journalEntries.groupBy { dayKeyFormatter.format(it.gregorianDate) }
+        uiState.journalEntries.groupBy { AmanahFormatters.formatIsoDateKey(it.gregorianDate) }
     }
 
     // Transaksi dan ringkasan untuk tanggal terpilih
-    val selectedDateKey = dayKeyFormatter.format(selectedCalendarDate)
+    val selectedDateKey = AmanahFormatters.formatIsoDateKey(selectedCalendarDate)
     val entriesOnSelectedDate = transactionsByDateKey[selectedDateKey] ?: emptyList()
     val totalIncomeSelected = entriesOnSelectedDate
         .filter { it.transactionType == "INFLOW" || it.transactionType == "INCOME" }
@@ -195,7 +193,7 @@ fun DualCalendarScreen(
     }
 
     val selectedDateMasehiFormatted = remember(selectedCalendarDate) {
-        SimpleDateFormat("EEEE, dd MMMM yyyy", Locale("id", "ID")).format(selectedCalendarDate)
+        AmanahFormatters.formatDateFullDayLongMonth(selectedCalendarDate)
     }
 
     val selectedFastingInfo = remember(selectedCalendarDate, selectedHijriDate) {
@@ -478,7 +476,7 @@ fun DualCalendarScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 weekDays.forEach { dayInfo ->
-                                    val dayKey = dayKeyFormatter.format(dayInfo.gregorianDate)
+                                    val dayKey = AmanahFormatters.formatIsoDateKey(dayInfo.gregorianDate)
                                     val isSelected = (dayKey == selectedDateKey)
                                     val dayEntries = transactionsByDateKey[dayKey] ?: emptyList()
                                     val hasTransactions = dayEntries.isNotEmpty()
@@ -870,7 +868,7 @@ private fun DailyStatChip(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = AmanahFormatters.numberFormat()
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = color.copy(alpha = 0.1f),
@@ -923,7 +921,7 @@ private fun TransactionDayItemCard(
     }
 
     val timeFormatted = remember(entry.gregorianDate) {
-        SimpleDateFormat("HH:mm", Locale("id", "ID")).format(entry.gregorianDate)
+        AmanahFormatters.formatTimeHm(entry.gregorianDate)
     }
 
     Card(

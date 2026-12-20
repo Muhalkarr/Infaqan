@@ -59,7 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +72,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.example.core.security.AutoLockInterval
 import com.example.core.security.SecurityEventType
 import com.example.core.security.SecurityLogEntry
@@ -87,7 +88,7 @@ fun SecuritySettingsScreen(
     onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val securityConfig = state.securityConfig
 
     var showEnablePinDialog by remember { mutableStateOf(false) }
@@ -861,6 +862,7 @@ fun EnablePinDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnClickOutside = false),
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(18.dp),
         title = {
@@ -1029,6 +1031,7 @@ fun ChangePinDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnClickOutside = false),
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(18.dp),
         title = {
@@ -1118,6 +1121,7 @@ fun UpdateRecoveryQuestionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnClickOutside = false),
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(18.dp),
         title = {

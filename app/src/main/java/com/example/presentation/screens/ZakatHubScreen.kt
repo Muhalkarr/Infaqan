@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,9 +30,12 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
@@ -50,6 +55,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -61,13 +68,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
+import com.example.ui.theme.AmanahAdaptiveContentPane
+import com.example.ui.theme.AmanahWindowSizeClass
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.isTactical
 import com.example.ui.theme.TacticalSubScreenHeader
 import com.example.ui.theme.CyberNeonGreen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,9 +104,11 @@ import com.example.core.zakat.ZakatFitrahFamilyCalculation
 import com.example.core.zakat.ZakatMaalCalculation
 import com.example.core.zakat.ZakatPerniagaanCalculation
 import com.example.core.zakat.ZakatProfesiCalculation
+import com.example.core.zakat.HaulAndHijriAlertEngine
+import com.example.core.zakat.HaulAndHijriAlertSummary
 import com.example.presentation.components.ExperimentalNoticeCard
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
+import com.example.presentation.components.HaulAndHijriAlertBanner
+import com.example.core.util.AmanahFormatters
 import java.util.Date
 import java.util.Locale
 
@@ -107,14 +119,29 @@ fun ZakatHubScreen(
     onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {},
     onNavigateToZakatReport: () -> Unit = {},
+    onNavigateToZakatMaalAccount: () -> Unit = {},
+    onNavigateToNotificationSettings: () -> Unit = {},
     initialTab: Int = 0
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val alertSummary = remember(
+        state.zakatMaalAutoSummary,
+        state.journalEntries,
+        state.infaqDistributions,
+        state.selectedHijriOffset
+    ) {
+        HaulAndHijriAlertEngine.evaluate(
+            summary = state.zakatMaalAutoSummary,
+            journalEntries = state.journalEntries,
+            infaqDistributions = state.infaqDistributions,
+            hijriOffsetDays = state.selectedHijriOffset
+        )
+    }
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+    val nf = AmanahFormatters.numberFormat()
 
-    var selectedTab by remember(initialTab) { mutableStateOf(initialTab.coerceIn(0, 4)) }
+    var selectedTab by remember(initialTab) { mutableStateOf(initialTab.coerceIn(0, 6)) }
     var showDisburseModal by remember { mutableStateOf(false) }
     var showGoldEditDialog by remember { mutableStateOf(false) }
     var disburseAmountPreset by remember { mutableStateOf(0.0) }
@@ -150,7 +177,7 @@ fun ZakatHubScreen(
                                 fontSize = 18.sp
                             )
                             Text(
-                                text = "Zakat Maal (Aset/Tabungan), Profesi, Perniagaan, & Fitrah",
+                                text = "Maal, Profesi, Perniagaan, Fitrah, Rikaz & Komoditas",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -183,11 +210,14 @@ fun ZakatHubScreen(
             }
         }
     ) { paddingValues ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            val windowClass = AmanahWindowSizeClass.fromWidthDp(maxWidth.value)
+            val isTwoPane = windowClass.shouldUseNavigationRail
+            Column(modifier = Modifier.fillMaxSize()) {
             // Gold Reference Header Banner
             Surface(
                 modifier = Modifier
@@ -244,80 +274,43 @@ fun ZakatHubScreen(
                 }
             }
 
-            ScrollableTabRow(
-                selectedTabIndex = selectedTab,
-                edgePadding = 12.dp,
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = {
-                        AmanahHapticEngine.performKeyClick(haptic, context)
-                        selectedTab = 0
-                    },
-                    text = { Text("Zakat Maal", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) },
-                    modifier = Modifier.testTag("tab_zakat_maal")
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = {
-                        AmanahHapticEngine.performKeyClick(haptic, context)
-                        selectedTab = 1
-                    },
-                    text = { Text("Zakat Profesi", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) },
-                    modifier = Modifier.testTag("tab_zakat_profesi")
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = {
-                        AmanahHapticEngine.performKeyClick(haptic, context)
-                        selectedTab = 2
-                    },
-                    text = { Text("Perniagaan 🧪", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) },
-                    modifier = Modifier.testTag("tab_zakat_perniagaan")
-                )
-                Tab(
-                    selected = selectedTab == 3,
-                    onClick = {
-                        AmanahHapticEngine.performKeyClick(haptic, context)
-                        selectedTab = 3
-                    },
-                    text = { Text("Zakat Fitrah", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) },
-                    modifier = Modifier.testTag("tab_zakat_fitrah")
-                )
-                Tab(
-                    selected = selectedTab == 4,
-                    onClick = {
-                        AmanahHapticEngine.performKeyClick(haptic, context)
-                        selectedTab = 4
-                    },
-                    text = { Text("Tathhir (Non-Halal)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) },
-                    modifier = Modifier.testTag("tab_tathhir")
-                )
-            }
+            val zakatTabEntries = listOf(
+                Triple(0, "Zakat Maal", Icons.Default.Savings to "tab_zakat_maal"),
+                Triple(1, "Zakat Profesi", Icons.Default.Work to "tab_zakat_profesi"),
+                Triple(2, "Perniagaan 🧪", Icons.Default.BusinessCenter to "tab_zakat_perniagaan"),
+                Triple(3, "Zakat Fitrah", Icons.Default.FamilyRestroom to "tab_zakat_fitrah"),
+                Triple(4, "Tathhir (Non-Halal)", Icons.Default.CleaningServices to "tab_tathhir"),
+                Triple(5, "Zakat Rikaz (20%)", Icons.Default.Diamond to "tab_zakat_rikaz"),
+                Triple(6, "Komoditas & Aset", Icons.Default.Inventory2 to "tab_zakat_komoditas")
+            )
 
-            Box(modifier = Modifier.fillMaxSize()) {
+            val zakatDetailContent: @Composable () -> Unit = {
                 when (selectedTab) {
                     0 -> ZakatMaalTab(
                         calc = state.zakatMaal,
                         totalWalletBalance = state.totalWalletBalance,
                         walletsCount = state.wallets.size,
                         ibadahGoals = state.ibadahGoals,
+                        alertSummary = alertSummary,
+                        isMasked = state.securityConfig.isMaskBalance,
                         onUpdate = { viewModel.updateZakatMaal(it) },
                         onSyncFromDatabase = { viewModel.syncZakatMaalFromDatabase() },
                         onNavigateToZakatReport = onNavigateToZakatReport,
+                        onNavigateToZakatMaalAccount = onNavigateToZakatMaalAccount,
+                        onNavigateToNotificationSettings = onNavigateToNotificationSettings,
                         onTunaikan = { amt ->
                             disburseAmountPreset = amt
                             disburseTitlePreset = "Zakat Maal (Simpanan & Tabungan)"
                             showDisburseModal = true
                         }
                     )
-                    1 -> ZakatProfesiTab(
+                    1 -> ZakatProfesiEnhancedTab(
                         calc = state.zakatProfesi,
+                        goldPricePerGram = state.goldPricePerGram,
                         onUpdate = { viewModel.updateZakatProfesi(it) },
                         onTunaikan = { amt ->
                             disburseAmountPreset = amt
-                            disburseTitlePreset = "Zakat Penghasilan / Profesi"
+                            disburseTitlePreset = "Zakat Profesi / Penghasilan"
                             showDisburseModal = true
                         }
                     )
@@ -345,7 +338,103 @@ fun ZakatHubScreen(
                         quarantineBalance = state.quarantineSyubhatBalance,
                         wallets = state.wallets
                     )
+                    5 -> ZakatRikazTab(
+                        calc = state.zakatRikaz,
+                        onUpdate = { viewModel.updateZakatRikaz(it) },
+                        onTunaikan = { amt, src ->
+                            disburseAmountPreset = amt
+                            disburseTitlePreset = "Zakat Rikaz 20% ($src)"
+                            showDisburseModal = true
+                        }
+                    )
+                    6 -> ZakatCommoditiesTab(
+                        commodities = state.zakatCommodities,
+                        reserveConfig = state.zakatReserveAutoConfig,
+                        goldPricePerGram = state.goldPricePerGram,
+                        silverPricePerGram = state.zakatReserveAutoConfig.silverPricePerGram,
+                        onUpdateCommodities = { viewModel.updateZakatCommodities(it) },
+                        onUpdateReserveConfig = { viewModel.updateZakatReserveAutoConfig(it) },
+                        onNavigateToZakatMaalAccount = onNavigateToZakatMaalAccount,
+                        onTunaikan = { amt, src ->
+                            disburseAmountPreset = amt
+                            disburseTitlePreset = src
+                            showDisburseModal = true
+                        }
+                    )
                 }
+            }
+
+            if (isTwoPane) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("zakat_tablet_two_pane")
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .width(236.dp)
+                            .fillMaxHeight()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            zakatTabEntries.forEach { (idx, label, iconAndTag) ->
+                                val (icon, tag) = iconAndTag
+                                NavigationDrawerItem(
+                                    selected = selectedTab == idx,
+                                    onClick = {
+                                        AmanahHapticEngine.performKeyClick(haptic, context)
+                                        selectedTab = idx
+                                    },
+                                    icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    label = { Text(label, fontSize = 12.5.sp, fontWeight = if (selectedTab == idx) FontWeight.Bold else FontWeight.Medium) },
+                                    colors = NavigationDrawerItemDefaults.colors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedIconColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag(tag)
+                                )
+                            }
+                        }
+                    }
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        AmanahAdaptiveContentPane(maxWidth = 760.dp) {
+                            zakatDetailContent()
+                        }
+                    }
+                }
+            } else {
+                ScrollableTabRow(
+                    selectedTabIndex = selectedTab,
+                    edgePadding = 12.dp,
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    zakatTabEntries.forEach { (idx, label, iconAndTag) ->
+                        Tab(
+                            selected = selectedTab == idx,
+                            onClick = {
+                                AmanahHapticEngine.performKeyClick(haptic, context)
+                                selectedTab = idx
+                            },
+                            text = { Text(label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) },
+                            modifier = Modifier.testTag(iconAndTag.second)
+                        )
+                    }
+                }
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    zakatDetailContent()
+                }
+            }
             }
         }
     }
@@ -355,6 +444,9 @@ fun ZakatHubScreen(
             presetTitle = disburseTitlePreset,
             presetAmount = disburseAmountPreset,
             wallets = state.wallets,
+            journalEntries = state.journalEntries,
+            infaqDistributions = state.infaqDistributions,
+            hijriOffsetDays = state.selectedHijriOffset,
             onDismiss = { showDisburseModal = false },
             onConfirm = { title, amt, asnaf, accountId, recipient, notes, receipt ->
                 viewModel.disburseZakat(
@@ -483,160 +575,12 @@ fun EditGoldPriceDialog(
 }
 
 @Composable
-private fun ZakatProfesiTab(
-    calc: ZakatProfesiCalculation,
-    onUpdate: (ZakatProfesiCalculation) -> Unit,
-    onTunaikan: (Double) -> Unit
-) {
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
-    var monthlySalaryText by remember(calc) { mutableStateOf(calc.monthlySalary.toLong().toString()) }
-    var bonusText by remember(calc) { mutableStateOf(calc.otherIncomeBonus.toLong().toString()) }
-    var basicExpenseText by remember(calc) { mutableStateOf(calc.basicNeedsExpense.toLong().toString()) }
-    var debtPaymentText by remember(calc) { mutableStateOf(calc.debtPaymentMonthly.toLong().toString()) }
-    var ricePriceText by remember(calc) { mutableStateOf(calc.ricePricePerKg.toLong().toString()) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // Result Banner
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = if (calc.isObligated) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
-            ),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = if (calc.isObligated) "WAJIB ZAKAT PROFESI (2.5%)" else "BELUM MENCAPAI NISAB",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (calc.isObligated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "Rp ${nf.format(calc.zakatPayableAmount)}",
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Black,
-                            color = if (calc.isObligated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    if (calc.isObligated) {
-                        Button(
-                            onClick = { onTunaikan(calc.zakatPayableAmount) },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.testTag("tunaikan_zakat_profesi_btn")
-                        ) {
-                            Text("Tunaikan", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Netto: Rp ${nf.format(calc.netMonthlyIncome)}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "Nisab: Rp ${nf.format(calc.nisabThreshold)} (524 kg beras)",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        Text("Komponen Pendapatan & Beban Pokok", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-
-        OutlinedTextField(
-            value = monthlySalaryText,
-            onValueChange = {
-                monthlySalaryText = it.filter { ch -> ch.isDigit() }
-                val salary = monthlySalaryText.toDoubleOrNull() ?: 0.0
-                onUpdate(calc.copy(monthlyGrossSalary = salary))
-            },
-            label = { Text("Gaji Pokok & Tunjangan Rutin Bulanan") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        OutlinedTextField(
-            value = bonusText,
-            onValueChange = {
-                bonusText = it.filter { ch -> ch.isDigit() }
-                val bonus = bonusText.toDoubleOrNull() ?: 0.0
-                onUpdate(calc.copy(monthlyAllowanceAndOther = bonus))
-            },
-            label = { Text("Pendapatan Tambahan / Bonus / THR") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        OutlinedTextField(
-            value = basicExpenseText,
-            onValueChange = {
-                basicExpenseText = it.filter { ch -> ch.isDigit() }
-                val basic = basicExpenseText.toDoubleOrNull() ?: 0.0
-                onUpdate(calc.copy(monthlyEssentialExpenses = basic))
-            },
-            label = { Text("Pengeluaran Kebutuhan Pokok Primer (Haajah Ashliyyah)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        OutlinedTextField(
-            value = debtPaymentText,
-            onValueChange = {
-                debtPaymentText = it.filter { ch -> ch.isDigit() }
-                val debt = debtPaymentText.toDoubleOrNull() ?: 0.0
-                onUpdate(calc.copy(monthlyDebtInstallment = debt))
-            },
-            label = { Text("Cicilan Hutang Jatuh Tempo Bulanan") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        OutlinedTextField(
-            value = ricePriceText,
-            onValueChange = {
-                ricePriceText = it.filter { ch -> ch.isDigit() }
-                val price = ricePriceText.toDoubleOrNull() ?: 15000.0
-                onUpdate(calc.copy(ricePricePerKg = price))
-            },
-            label = { Text("Harga Beras per Kg (Standar Nisab 524 Kg)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(40.dp))
-    }
-}
-
-@Composable
 private fun ZakatPerniagaanTab(
     calc: ZakatPerniagaanCalculation,
     onUpdate: (ZakatPerniagaanCalculation) -> Unit,
     onTunaikan: (Double) -> Unit
 ) {
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+    val nf = AmanahFormatters.numberFormat()
     var cashText by remember(calc) { mutableStateOf(calc.currentCashAndBank.toLong().toString()) }
     var stockText by remember(calc) { mutableStateOf(calc.inventoryStockValue.toLong().toString()) }
     var receivableText by remember(calc) { mutableStateOf(calc.receivablesCollectable.toLong().toString()) }
@@ -779,7 +723,7 @@ private fun ZakatFitrahTab(
     onNavigateToZakatReport: () -> Unit,
     onTunaikan: (Double) -> Unit
 ) {
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+    val nf = AmanahFormatters.numberFormat()
     var memberCountText by remember(calc.activeDependentsCount) { mutableStateOf(calc.activeDependentsCount.toString()) }
     var pricePerSoulText by remember(calc.ratePerSoulRupiah) { mutableStateOf(calc.ratePerSoulRupiah.toLong().toString()) }
 
@@ -945,6 +889,9 @@ private fun DisburseZakatDialog(
     presetTitle: String,
     presetAmount: Double,
     wallets: List<com.example.core.wallet.WalletAccount>,
+    journalEntries: List<com.example.core.accounting.JournalEntry> = emptyList(),
+    infaqDistributions: List<com.example.core.infaq.InfaqDistributionRecord> = emptyList(),
+    hijriOffsetDays: Int = 0,
     onDismiss: () -> Unit,
     onConfirm: (title: String, amount: Double, asnaf: AsnafCategory, accountId: String, recipient: String, notes: String, receipt: ReceiptAttachment?) -> Unit
 ) {
@@ -954,6 +901,7 @@ private fun DisburseZakatDialog(
     var recipientName by remember { mutableStateOf("") }
     var selectedWalletId by remember { mutableStateOf(wallets.firstOrNull()?.id ?: "") }
     var notes by remember { mutableStateOf("") }
+    var selectedPeriodKey by remember { mutableStateOf<Int?>(null) }
 
     var asnafExpanded by remember { mutableStateOf(false) }
     var walletExpanded by remember { mutableStateOf(false) }
@@ -977,6 +925,16 @@ private fun DisburseZakatDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                com.example.presentation.components.HijriPeriodIsolationSelector(
+                    journalEntries = journalEntries,
+                    infaqDistributions = infaqDistributions,
+                    selectedPeriodKey = selectedPeriodKey,
+                    onSelectPeriodKey = { selectedPeriodKey = it },
+                    onAutoFillAmount = { amt -> amountText = amt.toLong().toString() },
+                    hijriOffsetDays = hijriOffsetDays,
+                    testTagPrefix = "zakat_hub_isolate"
+                )
+
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -1119,17 +1077,29 @@ private fun DisburseZakatDialog(
                             )
                         } else null
 
-                        onConfirm(title, amount, selectedAsnaf, accountId, recipientName, notes, receipt)
+                        val taggedNotes = selectedPeriodKey?.let { key ->
+                            val yr = key / 100
+                            val mo = key % 100
+                            val tag = com.example.core.infaq.HijriVaultMonthTracker.formatPeriodTag(yr, mo)
+                            val cleanBase = com.example.core.infaq.HijriVaultMonthTracker.stripPeriodTag(notes).trim()
+                            if (cleanBase.isBlank()) tag else "$cleanBase $tag"
+                        } ?: notes.trim()
+
+                        onConfirm(title, amount, selectedAsnaf, accountId, recipientName, taggedNotes, receipt)
                     }
                 },
                 enabled = isValid,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("zakat_hub_confirm_disburse_btn"),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Text("Tunaikan Zakat")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
                 Text("Batal")
             }
         }
@@ -1142,15 +1112,18 @@ private fun ZakatMaalTab(
     totalWalletBalance: Double,
     walletsCount: Int,
     ibadahGoals: List<com.example.core.ibadah.IbadahGoal>,
+    alertSummary: HaulAndHijriAlertSummary? = null,
+    isMasked: Boolean = false,
     onUpdate: (ZakatMaalCalculation) -> Unit,
     onSyncFromDatabase: () -> Unit,
     onNavigateToZakatReport: () -> Unit,
+    onNavigateToZakatMaalAccount: () -> Unit = {},
+    onNavigateToNotificationSettings: () -> Unit = {},
     onTunaikan: (Double) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
-    val sdf = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("id", "ID")) }
+    val nf = AmanahFormatters.numberFormat()
 
     var walletSavingsText by remember(calc.totalWalletSavings) { mutableStateOf(calc.totalWalletSavings.toLong().toString()) }
     var ibadahSavingsText by remember(calc.totalIbadahSavings) { mutableStateOf(calc.totalIbadahSavings.toLong().toString()) }
@@ -1168,6 +1141,16 @@ private fun ZakatMaalTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        if (alertSummary != null) {
+            HaulAndHijriAlertBanner(
+                alertSummary = alertSummary,
+                onOpenZakatAccount = onNavigateToZakatMaalAccount,
+                onOpenNotifications = onNavigateToNotificationSettings,
+                onDisburseNow = { onTunaikan(alertSummary.haulAlert.estimatedZakatObligation) },
+                isMasked = isMasked
+            )
+        }
+
         // 1. Result Status Card
         Card(
             colors = CardDefaults.cardColors(
@@ -1307,7 +1290,7 @@ private fun ZakatMaalTab(
                         }
                         if (calc.lastSyncedFromDatabaseMillis > 0L) {
                             Text(
-                                text = "Terakhir disinkronkan: ${sdf.format(Date(calc.lastSyncedFromDatabaseMillis))}",
+                                text = "Terakhir disinkronkan: ${AmanahFormatters.formatDateTimeShort(calc.lastSyncedFromDatabaseMillis)}",
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
@@ -1498,6 +1481,22 @@ private fun ZakatMaalTab(
             }
         }
 
+        Button(
+            onClick = onNavigateToZakatMaalAccount,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("zakat_maal_open_reserve_account_btn"),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary
+            )
+        ) {
+            Icon(Icons.Default.AccountBalance, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Kelola Rekening Zakat Wajib & Nisab Otomatis", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+
         OutlinedButton(
             onClick = onNavigateToZakatReport,
             modifier = Modifier
@@ -1521,8 +1520,8 @@ fun TathhirCleansingTab(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
-    val state by viewModel.uiState.collectAsState()
+    val nf = AmanahFormatters.numberFormat()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     var amountInput by remember { mutableStateOf(if (quarantineBalance > 0) quarantineBalance.toLong().toString() else "") }
     var selectedPurpose by remember { mutableStateOf("Fasilitas MCK & Sanitasi Umum") }

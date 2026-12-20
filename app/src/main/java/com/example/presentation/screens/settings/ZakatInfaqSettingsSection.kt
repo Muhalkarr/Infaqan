@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.example.presentation.components.ExperimentalBadge
 import androidx.compose.ui.unit.sp
 import com.example.core.state.AmanahLedgerUiState
+import com.example.core.util.AmanahFormatters
 import java.text.NumberFormat
 
 import com.example.core.infaq.InfaqVaultReminderConfig
@@ -348,7 +350,8 @@ fun ZakatNisabSettingsSection(
     nf: NumberFormat,
     onEditGoldPriceClick: () -> Unit,
     onNavigateToShariahRules: () -> Unit,
-    onSetHijriOffset: (Int) -> Unit
+    onSetHijriOffset: (Int) -> Unit,
+    onNavigateToZakatMaalAccount: () -> Unit = {}
 ) {
     SettingsSectionCard(
         title = "Zakat Mal, Haul & Standar Nisab",
@@ -378,7 +381,7 @@ fun ZakatNisabSettingsSection(
                     color = MaterialTheme.colorScheme.secondary
                 )
                 val updateDateStr = if (state.goldPriceLastUpdatedMillis > 0) {
-                    java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale("id", "ID")).format(java.util.Date(state.goldPriceLastUpdatedMillis))
+                    AmanahFormatters.formatDateTimeShort(state.goldPriceLastUpdatedMillis)
                 } else {
                     "Standar Acuan BAZNAS"
                 }
@@ -494,6 +497,56 @@ fun ZakatNisabSettingsSection(
             }
         }
 
+        // Tombol Akses Rekening Khusus Zakat Wajib & Nisab Otomatis
+        Surface(
+            onClick = onNavigateToZakatMaalAccount,
+            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
+            shape = cardInnerShape,
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.secondary.copy(alpha = if (isTactical) 0.6f else 0.4f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .padding(vertical = 4.dp)
+                .testTag("btn_open_zakat_maal_account")
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(if (isTactical) CutCornerShape(4.dp) else CircleShape)
+                        .background(MaterialTheme.colorScheme.secondary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.VolunteerActivism,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Nisab Otomatis & Rekening Zakat Wajib",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Text(
+                        text = "Kelola rekening khusus bebas zakat ganda, auto-sisih & penyaluran",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
 
         // Koreksi Kalender Hijriyah
@@ -532,9 +585,10 @@ fun ZakatNisabSettingsSection(
                         border = if (isSelected) androidx.compose.foundation.BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else null,
                         modifier = Modifier
                             .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
                             .clip(offsetShape)
                             .clickable { onSetHijriOffset(offset) }
-                            .padding(vertical = 6.dp)
+                            .padding(vertical = 12.dp)
                     ) {
                         Text(
                             text = if (offset > 0) "+$offset" else "$offset",

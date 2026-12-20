@@ -1,5 +1,6 @@
 package com.example.core.infaq
 
+import androidx.compose.runtime.Immutable
 import com.example.core.accounting.AccountCategory
 
 enum class InfaqCalculationType(val displayName: String) {
@@ -10,6 +11,7 @@ enum class InfaqCalculationType(val displayName: String) {
     SYUBHAT("Karantina Syubhat (100%)")
 }
 
+@Immutable
 data class InfaqRule(
     val id: String,
     val title: String,

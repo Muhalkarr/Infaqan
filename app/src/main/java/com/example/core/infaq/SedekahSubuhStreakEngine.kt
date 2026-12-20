@@ -1,10 +1,11 @@
 package com.example.core.infaq
 
-import java.text.SimpleDateFormat
+import androidx.compose.runtime.Immutable
+import com.example.core.util.AmanahFormatters
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
+@Immutable
 data class StreakBadge(
     val id: String,
     val title: String,
@@ -15,6 +16,7 @@ data class StreakBadge(
     val unlockedDate: Date? = null
 )
 
+@Immutable
 data class SedekahSubuhState(
     val currentStreak: Int = 0,
     val longestStreak: Int = 0,
@@ -43,10 +45,7 @@ data class SedekahSubuhState(
     }
 
     companion object {
-        fun getTodayKey(date: Date = Date()): String {
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            return sdf.format(date)
-        }
+        fun getTodayKey(date: Date = Date()): String = AmanahFormatters.formatIsoDateKey(date)
 
         fun getDefaultBadges(): List<StreakBadge> = listOf(
             StreakBadge(
@@ -96,7 +95,6 @@ data class SedekahSubuhState(
 }
 
 object SedekahSubuhStreakEngine {
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
     /**
      * Hitung streak harian berdasarkan riwayat pemberian
@@ -122,11 +120,11 @@ object SedekahSubuhStreakEngine {
 
         val cal = Calendar.getInstance()
         val today = cal.time
-        val todayKey = dateFormat.format(today)
+        val todayKey = AmanahFormatters.formatIsoDateKey(today)
 
         // Cek kemarin
         cal.add(Calendar.DAY_OF_YEAR, -1)
-        val yesterdayKey = dateFormat.format(cal.time)
+        val yesterdayKey = AmanahFormatters.formatIsoDateKey(cal.time)
 
         var streak = 0
         var checkCal = Calendar.getInstance()
@@ -142,7 +140,7 @@ object SedekahSubuhStreakEngine {
 
         if (streak == 0 && ((historyMap[todayKey] ?: 0.0) > 0 || (historyMap[yesterdayKey] ?: 0.0) > 0)) {
             while (true) {
-                val key = dateFormat.format(checkCal.time)
+                val key = AmanahFormatters.formatIsoDateKey(checkCal.time)
                 if (historyMap.containsKey(key) && (historyMap[key] ?: 0.0) > 0.0) {
                     streak++
                     checkCal.add(Calendar.DAY_OF_YEAR, -1)
@@ -183,12 +181,10 @@ object SedekahSubuhStreakEngine {
     fun getLast7DaysStrip(state: SedekahSubuhState): List<DayStripItem> {
         val list = mutableListOf<DayStripItem>()
         val cal = Calendar.getInstance()
-        val dayNameFormat = SimpleDateFormat("EEE", Locale("id", "ID"))
-        val dayNumFormat = SimpleDateFormat("d", Locale("id", "ID"))
 
         for (i in 6 downTo 0) {
             val dateCal = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -i) }
-            val key = dateFormat.format(dateCal.time)
+            val key = AmanahFormatters.formatIsoDateKey(dateCal.time)
             val isCompleted = state.isCompletedDate(key)
             val amount = state.historyMap[key] ?: 0.0
             val isToday = i == 0
@@ -196,8 +192,8 @@ object SedekahSubuhStreakEngine {
             list.add(
                 DayStripItem(
                     dateKey = key,
-                    dayName = dayNameFormat.format(dateCal.time),
-                    dayNumber = dayNumFormat.format(dateCal.time),
+                    dayName = AmanahFormatters.formatDayNameShort(dateCal.time),
+                    dayNumber = AmanahFormatters.formatDayNumber(dateCal.time),
                     isCompleted = isCompleted,
                     amount = amount,
                     isToday = isToday
@@ -208,6 +204,7 @@ object SedekahSubuhStreakEngine {
     }
 }
 
+@Immutable
 data class DayStripItem(
     val dateKey: String,
     val dayName: String,

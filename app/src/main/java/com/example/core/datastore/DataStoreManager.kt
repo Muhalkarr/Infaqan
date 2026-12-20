@@ -1,6 +1,7 @@
 package com.example.core.datastore
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -36,6 +37,7 @@ enum class AppDisplayMode {
     COMPREHENSIVE   // Mode Lengkap Syariah
 }
 
+@Immutable
 data class AppUserPreferences(
     val appDisplayMode: AppDisplayMode = AppDisplayMode.SIMPLE,
     val themeMode: AppThemeMode = AppThemeMode.FOLLOW_SYSTEM,

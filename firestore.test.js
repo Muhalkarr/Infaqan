@@ -337,3 +337,337 @@ test("Authenticated owner: valid Kotlin-aligned writes & reads succeed across ro
   await assertSucceeds(userDoc.collection("infaq_distributions").get());
   await assertSucceeds(userDoc.collection("rezeki_non_tunai").get());
 });
+
+test("Shared Family Ledger: invite lookup, join, member entry authoring, and outsider denial", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_uid_789").firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const ts = validNowTimestamp();
+  const famId = "fam_test123456";
+  const inviteCode = "AMN7K2";
+
+  // Alice creates family group and invite index
+  await assertSucceeds(
+    aliceDb.collection("amanah_families").doc(famId).set({
+      id: famId,
+      name: "Keluarga Barokah",
+      inviteCode,
+      ownerUid: ALICE_UID,
+      ownerName: "Alice",
+      memberUids: [ALICE_UID],
+      sharedNote: "Kas keluarga bersama",
+      updatedAtMillis: Date.now(),
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("amanah_family_invites").doc(inviteCode).set({
+      inviteCode,
+      familyId: famId,
+      familyName: "Keluarga Barokah",
+      ownerUid: ALICE_UID,
+      updatedAt: ts,
+    })
+  );
+
+  // Listing all invite codes must fail (prevent enumeration)
+  await assertFails(bobDb.collection("amanah_family_invites").get());
+  await assertFails(unauthDb.collection("amanah_family_invites").doc(inviteCode).get());
+
+  // Outsider Bob cannot read family or shared entries before joining
+  await assertFails(bobDb.collection("amanah_families").doc(famId).get());
+  await assertFails(
+    bobDb.collection("amanah_families").doc(famId).collection("shared_entries").get()
+  );
+
+  // Bob looks up exact invite code and joins strictly adding only his UID
+  await assertSucceeds(bobDb.collection("amanah_family_invites").doc(inviteCode).get());
+  await assertSucceeds(
+    bobDb.collection("amanah_families").doc(famId).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      updatedAt: ts,
+    })
+  );
+
+  // Charlie cannot spoof-add himself while altering family name
+  await assertFails(
+    charlieDb.collection("amanah_families").doc(famId).update({
+      name: "Hijacked",
+      memberUids: [ALICE_UID, BOB_UID, "charlie_uid_789"],
+      updatedAt: ts,
+    })
+  );
+
+  // Bob can now read family & post his own shared_entry, but cannot spoof Alice's authorUid
+  await assertSucceeds(bobDb.collection("amanah_families").doc(famId).get());
+  await assertFails(
+    bobDb.collection("amanah_families").doc(famId).collection("shared_entries").doc("e_spoof").set({
+      id: "e_spoof",
+      authorUid: ALICE_UID,
+      authorName: "Alice",
+      title: "Spoof",
+      categoryLabel: "Belanja",
+      entryType: "EXPENSE",
+      amount: 50000,
+      currencyCode: "IDR",
+      walletName: "Tunai",
+      hijriDateString: "1 Rajab 1448",
+      dateMillis: Date.now(),
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("amanah_families").doc(famId).collection("shared_entries").doc("e_bob_1").set({
+      id: "e_bob_1",
+      authorUid: BOB_UID,
+      authorName: "Bob",
+      title: "Belanja Beras Keluarga",
+      categoryLabel: "Pangan",
+      entryType: "EXPENSE",
+      amount: 150000,
+      currencyCode: "IDR",
+      walletName: "Bank Syariah",
+      hijriDateString: "1 Rajab 1448",
+      dateMillis: Date.now(),
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("amanah_families").doc(famId).collection("shared_entries").get()
+  );
+
+  // Bob leaves cleanly (self-removal only), immediately losing access
+  await assertSucceeds(
+    bobDb.collection("amanah_families").doc(famId).update({
+      memberUids: [ALICE_UID],
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    bobDb.collection("amanah_families").doc(famId).collection("shared_entries").get()
+  );
+});
+
+test("Shared Family Ledger: owner-only monthly budget and read-only member restrictions", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = validNowTimestamp();
+  const famId = "fam_budget_roles_1";
+
+  await assertSucceeds(
+    aliceDb.collection("amanah_families").doc(famId).set({
+      id: famId,
+      name: "Keluarga Disiplin",
+      inviteCode: "BUDG99",
+      ownerUid: ALICE_UID,
+      ownerName: "Alice",
+      memberUids: [ALICE_UID, BOB_UID],
+      readOnlyMemberUids: [],
+      monthlyBudgetIdr: 5000000,
+      sharedNote: "Anggaran bulanan bersama",
+      updatedAtMillis: Date.now(),
+      updatedAt: ts,
+    })
+  );
+
+  // Non-owner Bob cannot alter monthlyBudgetIdr or readOnlyMemberUids
+  await assertFails(
+    bobDb.collection("amanah_families").doc(famId).update({
+      monthlyBudgetIdr: 99999999,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    bobDb.collection("amanah_families").doc(famId).update({
+      readOnlyMemberUids: [BOB_UID],
+      updatedAt: ts,
+    })
+  );
+
+  // Owner cannot lock themselves out as read-only
+  await assertFails(
+    aliceDb.collection("amanah_families").doc(famId).update({
+      readOnlyMemberUids: [ALICE_UID],
+      updatedAt: ts,
+    })
+  );
+
+  // Owner can update budget and restrict Bob to read-only
+  await assertSucceeds(
+    aliceDb.collection("amanah_families").doc(famId).update({
+      monthlyBudgetIdr: 6500000,
+      readOnlyMemberUids: [BOB_UID],
+      updatedAt: ts,
+    })
+  );
+
+  // Owner can still post entry; Bob (now read-only) can read but CANNOT create/delete entries or edit group note
+  await assertSucceeds(
+    aliceDb.collection("amanah_families").doc(famId).collection("shared_entries").doc("e_owner_1").set({
+      id: "e_owner_1",
+      authorUid: ALICE_UID,
+      authorName: "Alice",
+      title: "Belanja Bulanan",
+      categoryLabel: "Pangan",
+      entryType: "EXPENSE",
+      amount: 1200000,
+      currencyCode: "IDR",
+      walletName: "Bank Syariah",
+      hijriDateString: "5 Rajab 1448",
+      dateMillis: Date.now(),
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("amanah_families").doc(famId).collection("shared_entries").get()
+  );
+  await assertFails(
+    bobDb.collection("amanah_families").doc(famId).collection("shared_entries").doc("e_bob_ro").set({
+      id: "e_bob_ro",
+      authorUid: BOB_UID,
+      authorName: "Bob",
+      title: "Should fail",
+      categoryLabel: "Pangan",
+      entryType: "EXPENSE",
+      amount: 100000,
+      currencyCode: "IDR",
+      walletName: "Tunai",
+      hijriDateString: "5 Rajab 1448",
+      dateMillis: Date.now(),
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    bobDb.collection("amanah_families").doc(famId).update({
+      sharedNote: "Read-only should fail",
+      updatedAt: ts,
+    })
+  );
+});
+
+test("Shared Family Ledger: shared goals, expense approvals, and owner member removal", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = validNowTimestamp();
+  const famId = "fam_v214_goals_01";
+
+  await assertSucceeds(
+    aliceDb.collection("amanah_families").doc(famId).set({
+      id: famId,
+      name: "Keluarga Amanah v2.14",
+      inviteCode: "GOAL24",
+      ownerUid: ALICE_UID,
+      ownerName: "Alice",
+      memberUids: [ALICE_UID, BOB_UID],
+      readOnlyMemberUids: [],
+      monthlyBudgetIdr: 5000000,
+      approvalThresholdIdr: 500000,
+      sharedNote: "Target bersama",
+      updatedAtMillis: Date.now(),
+      updatedAt: ts,
+    })
+  );
+
+  // Bob cannot change approvalThresholdIdr
+  await assertFails(
+    bobDb.collection("amanah_families").doc(famId).update({
+      approvalThresholdIdr: 99999999,
+      updatedAt: ts,
+    })
+  );
+
+  // Bob creates a PENDING large expense
+  const pendingRef = bobDb.collection("amanah_families").doc(famId).collection("shared_entries").doc("e_big_1");
+  await assertSucceeds(
+    pendingRef.set({
+      id: "e_big_1",
+      authorUid: BOB_UID,
+      authorName: "Bob",
+      title: "Servis Kendaraan",
+      categoryLabel: "Transportasi",
+      entryType: "EXPENSE",
+      amount: 1200000,
+      currencyCode: "IDR",
+      walletName: "Bank Syariah",
+      hijriDateString: "10 Rajab 1448",
+      dateMillis: Date.now(),
+      approvalStatus: "PENDING",
+      approvedByUid: "",
+      approvedByName: "",
+      updatedAt: ts,
+    })
+  );
+
+  // Bob CANNOT self-approve his own entry
+  await assertFails(
+    pendingRef.update({
+      approvalStatus: "APPROVED",
+      approvedByUid: BOB_UID,
+      approvedByName: "Bob",
+      updatedAt: ts,
+    })
+  );
+
+  // Owner Alice CAN approve Bob's entry
+  await assertSucceeds(
+    aliceDb.collection("amanah_families").doc(famId).collection("shared_entries").doc("e_big_1").update({
+      approvalStatus: "APPROVED",
+      approvedByUid: ALICE_UID,
+      approvedByName: "Alice",
+      updatedAt: ts,
+    })
+  );
+
+  // Shared goals: Bob creates & contributes; read-only denial verified after owner switches Bob to read-only
+  const goalRef = bobDb.collection("amanah_families").doc(famId).collection("shared_goals").doc("goal_qurban_1");
+  await assertSucceeds(
+    goalRef.set({
+      id: "goal_qurban_1",
+      title: "Tabungan Qurban Keluarga",
+      targetAmount: 3500000,
+      currentAmount: 500000,
+      targetHijri: "Dzulhijjah 1448",
+      createdByUid: BOB_UID,
+      createdByName: "Bob",
+      isCompleted: false,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("amanah_families").doc(famId).collection("shared_goals").doc("goal_qurban_1").update({
+      currentAmount: 1250000,
+      updatedAt: ts,
+    })
+  );
+
+  // Owner restricts Bob to read-only -> Bob cannot create/update shared goals
+  await assertSucceeds(
+    aliceDb.collection("amanah_families").doc(famId).update({
+      readOnlyMemberUids: [BOB_UID],
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    goalRef.update({
+      currentAmount: 2000000,
+      updatedAt: ts,
+    })
+  );
+
+  // Owner removes Bob completely -> Bob immediately loses read access
+  await assertSucceeds(
+    aliceDb.collection("amanah_families").doc(famId).update({
+      memberUids: [ALICE_UID],
+      readOnlyMemberUids: [],
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    bobDb.collection("amanah_families").doc(famId).collection("shared_goals").get()
+  );
+});
+
+
+

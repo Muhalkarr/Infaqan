@@ -1,5 +1,6 @@
 package com.example.core.accounting
 
+import androidx.compose.runtime.Immutable
 import com.example.core.receipt.ReceiptAttachment
 import java.util.Date
 import kotlin.math.abs
@@ -19,6 +20,7 @@ enum class AccountCategory(val displayName: String, val codePrefix: String) {
     EXPENSE("Pengeluaran (Biaya Hidup & Konsumsi)", "500")
 }
 
+@Immutable
 data class Account(
     val id: String,
     val code: String,
@@ -28,12 +30,14 @@ data class Account(
     val isCustom: Boolean = false
 )
 
+@Immutable
 data class JournalLine(
     val accountId: String,
     val debit: Double = 0.0,
     val credit: Double = 0.0
 )
 
+@Immutable
 data class JournalEntry(
     val id: String,
     val gregorianDate: Date,

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,10 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.ui.theme.isTactical
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowBackIosNew
-import androidx.compose.material.icons.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
@@ -62,7 +63,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,16 +85,15 @@ import com.example.core.report.FinancialPdfGenerator
 import com.example.core.report.PdfCalendarMode
 import com.example.core.report.PdfDateRange
 import com.example.core.state.AmanahLedgerViewModel
+import com.example.core.util.AmanahFormatters
 import java.io.File
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Locale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import kotlin.math.ceil
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,7 +104,7 @@ fun MonthlyReportScreen(
     onNavigateToReceiptArchive: (() -> Unit)? = null,
     onEditTransaction: (String) -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isTactical = state.themeMode.isTactical
     val context = LocalContext.current
 
@@ -115,7 +115,7 @@ fun MonthlyReportScreen(
     var selectedYear by remember { mutableIntStateOf(currentCal.get(Calendar.YEAR)) }
     var selectedHijriMonth by remember { mutableIntStateOf(currentHijri.month) } // 1..12
     var selectedHijriYear by remember { mutableIntStateOf(currentHijri.year) }
-    var generatedPdfFile by remember { mutableStateOf<File?>(null) }
+    var generatedPdfFile by remember(state.pdfEditorialConfig, selectedMonth, selectedYear, isHijriCalendarBasis, selectedHijriMonth, selectedHijriYear) { mutableStateOf<File?>(null) }
     var isGenerating by remember { mutableStateOf(false) }
     var showMonthlyEditorialPreview by remember { mutableStateOf(false) }
     var monthlyPdfDateRange by remember(
@@ -150,7 +150,7 @@ fun MonthlyReportScreen(
         }
     }
     val gregorianMonthName = remember(reportCal) {
-        SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(reportCal.time)
+        AmanahFormatters.formatMonthYear(reportCal.time)
     }
     val gregorianHijriEquivalent = remember(reportCal) {
         HijriCalendarEngine.fromGregorian(reportCal.time)
@@ -193,11 +193,7 @@ fun MonthlyReportScreen(
         periodEntries.filter { it.transactionType == "TRANSFER" }.sumOf { it.primaryAmount }
     }
 
-    fun formatRupiah(amount: Double): String {
-        val formatter = NumberFormat.getNumberInstance(Locale("id", "ID"))
-        formatter.maximumFractionDigits = 0
-        return formatter.format(amount)
-    }
+    fun formatRupiah(amount: Double): String = AmanahFormatters.formatInteger(amount)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -390,7 +386,7 @@ fun MonthlyReportScreen(
                                 },
                                 modifier = Modifier.testTag("next_month_button")
                             ) {
-                                Icon(imageVector = Icons.Default.ArrowForwardIos, contentDescription = "Bulan Depan", modifier = Modifier.size(16.dp))
+                                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos, contentDescription = "Bulan Depan", modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -452,6 +448,7 @@ fun MonthlyReportScreen(
                                             state = state,
                                             targetMonth = selectedMonth,
                                             targetYear = selectedYear,
+                                            editorialConfig = state.pdfEditorialConfig,
                                             dateRange = monthlyPdfDateRange
                                         )
                                         generatedPdfFile = file
@@ -470,7 +467,7 @@ fun MonthlyReportScreen(
                                 shape = if (isTactical) CutCornerShape(4.dp) else RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("download_pdf_report_button")
                             ) {
                                 Icon(imageVector = Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -486,6 +483,7 @@ fun MonthlyReportScreen(
                                             state = state,
                                             targetMonth = selectedMonth,
                                             targetYear = selectedYear,
+                                            editorialConfig = state.pdfEditorialConfig,
                                             dateRange = monthlyPdfDateRange
                                         )
                                         generatedPdfFile = file
@@ -497,7 +495,7 @@ fun MonthlyReportScreen(
                                 shape = if (isTactical) CutCornerShape(4.dp) else RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .weight(0.9f)
-                                    .height(44.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("share_pdf_report_button")
                             ) {
                                 Icon(imageVector = Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -513,13 +511,13 @@ fun MonthlyReportScreen(
                             shape = if (isTactical) CutCornerShape(4.dp) else RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag("monthly_preview_editorial_pdf_button")
                         ) {
                             Icon(imageVector = Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Pratinjau Halaman & Ubah Redaksi (${state.pdfEditorialConfig.stylePreset.badge})",
+                                text = "Pratinjau & Default Isi PDF (${state.pdfEditorialConfig.stylePreset.badge})",
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp
                             )
@@ -921,7 +919,7 @@ fun MonthlyReportScreen(
                                 pageItems.forEach { entry ->
                                     val isIncome = entry.transactionType.equals("INFLOW", ignoreCase = true) || entry.transactionType.equals("INCOME", ignoreCase = true)
                                     val isExpense = entry.transactionType.equals("EXPENSE", ignoreCase = true)
-                                    val dateStr = SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")).format(entry.gregorianDate)
+                                    val dateStr = AmanahFormatters.formatDateShort(entry.gregorianDate)
                                     val walletName = state.wallets.firstOrNull { w ->
                                         entry.lines.any { it.accountId == w.linkedAccountId }
                                     }?.name ?: entry.lines.firstOrNull { line ->
@@ -1110,6 +1108,7 @@ fun MonthlyReportScreen(
                 onDismiss = { showMonthlyEditorialPreview = false },
                 onSaveAsDefault = { newConfig ->
                     viewModel.updatePdfEditorialConfig(newConfig)
+                    generatedPdfFile = null
                 }
             )
         }

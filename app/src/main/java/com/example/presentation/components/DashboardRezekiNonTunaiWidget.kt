@@ -57,11 +57,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.rezeki.RezekiCategory
 import com.example.core.rezeki.RezekiNonTunaiRecord
+import com.example.core.util.AmanahFormatters
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
 @Composable
 fun DashboardRezekiNonTunaiWidget(
@@ -72,7 +71,7 @@ fun DashboardRezekiNonTunaiWidget(
     onDeleteRezekiClick: (RezekiNonTunaiRecord) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = remember { AmanahFormatters.numberFormat() }
     val now = remember { Calendar.getInstance() }
     val currentMonth = now.get(Calendar.MONTH)
     val currentYear = now.get(Calendar.YEAR)
@@ -315,7 +314,7 @@ private fun RezekiItemRow(
     modifier: Modifier = Modifier
 ) {
     val dateFormatted = remember(record.dateMillis) {
-        SimpleDateFormat("d MMM", Locale("id", "ID")).format(Date(record.dateMillis))
+        AmanahFormatters.formatDayMonthShort(Date(record.dateMillis))
     }
 
     val icon = when (record.category) {

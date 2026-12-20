@@ -22,7 +22,7 @@ import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.HealthAndSafety
-import androidx.compose.material.icons.filled.ManageSearch
+import androidx.compose.material.icons.automirrored.filled.ManageSearch
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -60,13 +60,12 @@ import com.example.core.analytics.TraceBucket
 import com.example.core.analytics.TracePeriodFilter
 import com.example.core.analytics.TraceableJournalItem
 import com.example.core.state.AmanahLedgerUiState
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.ShareTechMonoFontFamily
 import com.example.ui.theme.isTactical
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
-import java.util.Locale
 import kotlin.math.abs
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,8 +82,8 @@ fun FinancialConditionTraceCard(
     val titleFont = if (isTactical) ChakraPetchFontFamily else null
     val monoFont = if (isTactical) ShareTechMonoFontFamily else null
 
-    val nf = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("id-ID")) }
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag("id-ID")) }
+    val nf = remember { AmanahFormatters.numberFormat() }
+    val dateFormat = remember { AmanahFormatters.dateShortFormat() }
 
     var selectedPeriod by remember { mutableStateOf(TracePeriodFilter.ALL_TIME) }
     var selectedBucket by remember { mutableStateOf(TraceBucket.SEMUA) }
@@ -387,7 +386,7 @@ fun FinancialConditionTraceCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ManageSearch,
+                            imageVector = Icons.AutoMirrored.Filled.ManageSearch,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(20.dp)

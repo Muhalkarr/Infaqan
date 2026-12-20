@@ -21,13 +21,12 @@ import com.example.core.scheduler.RecurringTransaction
 import com.example.core.scheduler.RecurringType
 import com.example.core.wallet.WalletAccount
 import com.example.core.wallet.WalletType
+import com.example.core.util.AmanahFormatters
 import com.example.core.zakat.ZakatFitrahFamilyCalculation
 import com.example.core.zakat.ZakatMaalCalculation
 import com.example.core.zakat.ZakatPerniagaanCalculation
 import com.example.core.zakat.ZakatProfesiCalculation
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 object AmanahDummyDataGenerator {
 
@@ -429,14 +428,13 @@ object AmanahDummyDataGenerator {
     )
 
     fun getSampleSedekahSubuhState(): SedekahSubuhState {
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val historyMap = mutableMapOf<String, Double>()
         val now = System.currentTimeMillis()
 
         // 14 hari berturut-turut hingga hari ini
         for (i in 0 until 14) {
             val date = Date(now - i * ONE_DAY_MILLIS)
-            val key = sdf.format(date)
+            val key = AmanahFormatters.formatIsoDateKey(date)
             historyMap[key] = 20000.0
         }
 
@@ -713,7 +711,8 @@ object AmanahDummyDataGenerator {
                 programName = "Santunan Pangan Sembako Dhuafa",
                 receiptNumber = "INV-VAULT-20240220-001",
                 notes = "Pemberian paket sembako beras, minyak, dan uang santunan pendidikan untuk 2 anak yatim",
-                isVerified = true
+                isVerified = true,
+                linkedJournalEntryId = "j_sample_10"
             ),
             InfaqDistributionRecord(
                 id = "dist_sample_002",
@@ -726,7 +725,8 @@ object AmanahDummyDataGenerator {
                 programName = "Da'i Pedalaman Nusantara",
                 receiptNumber = "INV-VAULT-20240222-002",
                 notes = "Dukungan operasional dakwah dan penyaluran mushaf Al-Qur'an ke daerah pelosok",
-                isVerified = true
+                isVerified = true,
+                linkedJournalEntryId = "j_sample_11"
             )
         )
     }

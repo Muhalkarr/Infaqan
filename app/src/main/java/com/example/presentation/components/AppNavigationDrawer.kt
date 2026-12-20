@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AddCircle
@@ -36,13 +38,12 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Handshake
-import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -107,7 +108,7 @@ import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.ShareTechMonoFontFamily
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.filled.Bolt
-import java.text.NumberFormat
+import com.example.core.util.AmanahFormatters
 import java.util.Locale
 
 @Composable
@@ -127,7 +128,7 @@ fun AppNavigationDrawerContent(
     var isSyariahExpanded by remember(isSimpleMode) { mutableStateOf(!isSimpleMode) }
     var isPlanningExpanded by remember(isSimpleMode) { mutableStateOf(!isSimpleMode) }
     val hijriDate = HijriCalendarEngine.fromGregorian()
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+    val nf = AmanahFormatters.numberFormat()
 
     ModalDrawerSheet(
         drawerContainerColor = MaterialTheme.colorScheme.surface,
@@ -565,7 +566,7 @@ fun AppNavigationDrawerContent(
                     )
                 }
 
-                val hasSimpleIbadahFeatures = (uiState.featureVisibilityConfig.isSyariahModuleEnabled && (uiState.featureVisibilityConfig.showSedekahSubuh || uiState.featureVisibilityConfig.showZakatHub)) ||
+                val hasSimpleIbadahFeatures = (uiState.featureVisibilityConfig.isSyariahModuleEnabled && (uiState.featureVisibilityConfig.showSedekahSubuh || uiState.featureVisibilityConfig.showZakatHub || uiState.featureVisibilityConfig.showZakatMaalAccount)) ||
                     (uiState.featureVisibilityConfig.isPlanningModuleEnabled && (uiState.featureVisibilityConfig.showIbadahGoals || uiState.featureVisibilityConfig.showZakatReport))
 
                 if (hasSimpleIbadahFeatures) {
@@ -602,6 +603,50 @@ fun AppNavigationDrawerContent(
                         )
                     }
 
+                    if (uiState.featureVisibilityConfig.isSyariahModuleEnabled && uiState.featureVisibilityConfig.showZakatMaalAccount) {
+                        val zakatSummary = uiState.zakatMaalAutoSummary
+                        SidebarNavigationItem(
+                            label = "Nisab & Rekening Zakat",
+                            subtitle = "Hisab nisab otomatis & rekening wajib",
+                            icon = Icons.Default.VerifiedUser,
+                            selected = currentScreen == Screen.ZAKAT_MAAL_ACCOUNT,
+                            badgeText = when {
+                                zakatSummary.reserveShortfallAmount > 0.0 -> "Kurang Setor"
+                                zakatSummary.primaryZakatWallet != null -> "Aktif"
+                                else -> "Otomatis"
+                            },
+                            badgeColor = if (zakatSummary.reserveShortfallAmount > 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            testTag = "sidebar_nav_zakat_maal_account",
+                            onClick = { onSelectScreen(Screen.ZAKAT_MAAL_ACCOUNT) }
+                        )
+                    }
+
+                    if (uiState.featureVisibilityConfig.isSyariahModuleEnabled && uiState.featureVisibilityConfig.showHaulNisab) {
+                        SidebarNavigationItem(
+                            label = "Hitung Mundur Haul & Nisab",
+                            subtitle = "Pantau batas wajib & jatuh tempo zakat",
+                            icon = Icons.Default.Schedule,
+                            selected = currentScreen == Screen.HAUL_NISAB,
+                            badgeText = if (uiState.isNisabReached) "Tercapai" else "Pantau",
+                            badgeColor = if (uiState.isNisabReached) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                            testTag = "sidebar_nav_simple_haul_nisab",
+                            onClick = { onSelectScreen(Screen.HAUL_NISAB) }
+                        )
+                    }
+
+                    if (uiState.featureVisibilityConfig.isSyariahModuleEnabled && uiState.featureVisibilityConfig.showIslamicGrounding) {
+                        SidebarNavigationItem(
+                            label = "Fiqh, Al-Qur'an & Hadits",
+                            subtitle = "Dalil Al-Qur'an, Hadits, Qawa'id & Fatwa",
+                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                            selected = currentScreen == Screen.ISLAMIC_GROUNDING,
+                            badgeText = "Dalil",
+                            badgeColor = MaterialTheme.colorScheme.primary,
+                            testTag = "sidebar_nav_simple_islamic_grounding",
+                            onClick = { onSelectScreen(Screen.ISLAMIC_GROUNDING) }
+                        )
+                    }
+
                     if (uiState.featureVisibilityConfig.isPlanningModuleEnabled && uiState.featureVisibilityConfig.showZakatReport) {
                         SidebarNavigationItem(
                             label = "Laporan Zakat (Maal & Fitrah)",
@@ -627,6 +672,19 @@ fun AppNavigationDrawerContent(
                             onClick = { onSelectScreen(Screen.IBADAH_GOALS) }
                         )
                     }
+
+                    if (uiState.featureVisibilityConfig.isSyariahModuleEnabled) {
+                        SidebarNavigationItem(
+                            label = "Fidyah, Kafarat & Qurban",
+                            subtitle = "Kalkulator kewajiban ibadah & wakaf",
+                            icon = Icons.Default.VolunteerActivism,
+                            selected = currentScreen == Screen.IBADAH_OBLIGATIONS,
+                            badgeText = "Ibadah",
+                            badgeColor = MaterialTheme.colorScheme.secondary,
+                            testTag = "sidebar_nav_simple_ibadah_obligations",
+                            onClick = { onSelectScreen(Screen.IBADAH_OBLIGATIONS) }
+                        )
+                    }
                 }
 
                 HorizontalDivider(
@@ -650,7 +708,7 @@ fun AppNavigationDrawerContent(
                 SidebarNavigationItem(
                     label = "Panduan Interaktif & Fiqh",
                     subtitle = "Tutorial fitur lengkap & dasar syariah",
-                    icon = Icons.Default.HelpOutline,
+                    icon = Icons.AutoMirrored.Filled.HelpOutline,
                     selected = currentScreen == Screen.INTERACTIVE_GUIDE,
                     testTag = "sidebar_nav_guide",
                     onClick = { onSelectScreen(Screen.INTERACTIVE_GUIDE) }
@@ -658,10 +716,10 @@ fun AppNavigationDrawerContent(
 
                 SidebarNavigationItem(
                     label = "Cadangan Data & Restore",
-                    subtitle = "Backup aman data pembukuan kas",
+                    subtitle = "Cloud Firestore & enkripsi lokal .amanah",
                     icon = Icons.Default.Security,
                     selected = currentScreen == Screen.BACKUP_RESTORE,
-                    badgeText = "Enkripsi",
+                    badgeText = "Cloud/AES",
                     badgeColor = MaterialTheme.colorScheme.primary,
                     testTag = "sidebar_nav_backup_restore",
                     onClick = { onSelectScreen(Screen.BACKUP_RESTORE) }
@@ -803,6 +861,24 @@ fun AppNavigationDrawerContent(
                                 )
                             }
 
+                            if (uiState.featureVisibilityConfig.showZakatMaalAccount) {
+                                val zakatSummary = uiState.zakatMaalAutoSummary
+                                SidebarNavigationItem(
+                                    label = "Nisab & Rekening Zakat Wajib",
+                                    subtitle = "Hisab nisab otomatis & auto-sisih maal",
+                                    icon = Icons.Default.VerifiedUser,
+                                    selected = currentScreen == Screen.ZAKAT_MAAL_ACCOUNT,
+                                    badgeText = when {
+                                        zakatSummary.reserveShortfallAmount > 0.0 -> "Kurang Setor"
+                                        zakatSummary.primaryZakatWallet != null -> "Escrow Aktif"
+                                        else -> "Otomatis"
+                                    },
+                                    badgeColor = if (zakatSummary.reserveShortfallAmount > 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    testTag = "sidebar_nav_zakat_maal_account",
+                                    onClick = { onSelectScreen(Screen.ZAKAT_MAAL_ACCOUNT) }
+                                )
+                            }
+
                             if (uiState.featureVisibilityConfig.showSedekahSubuh) {
                                 SidebarNavigationItem(
                                     label = "Sedekah Subuh & Streak",
@@ -833,7 +909,7 @@ fun AppNavigationDrawerContent(
                                 SidebarNavigationItem(
                                     label = "Haul & Nisab Tahunan",
                                     subtitle = "Batas minimal & waktu zakat kekayaan",
-                                    icon = Icons.Default.MenuBook,
+                                    icon = Icons.AutoMirrored.Filled.MenuBook,
                                     selected = currentScreen == Screen.HAUL_NISAB,
                                     badgeText = if (uiState.isNisabReached) "Tercapai" else "Dipantau",
                                     badgeColor = if (uiState.isNisabReached) MaterialTheme.colorScheme.secondary else null,
@@ -939,7 +1015,7 @@ fun AppNavigationDrawerContent(
                                 SidebarNavigationItem(
                                     label = "Fatwa & Fiqih Muamalah DSN-MUI",
                                     subtitle = "Rujukan fatwa DSN-MUI & landasan dalil",
-                                    icon = Icons.Default.MenuBook,
+                                    icon = Icons.AutoMirrored.Filled.MenuBook,
                                     selected = currentScreen == Screen.ISLAMIC_GROUNDING,
                                     badgeText = "Fatwa & Nisab",
                                     badgeColor = MaterialTheme.colorScheme.primary,
@@ -947,6 +1023,17 @@ fun AppNavigationDrawerContent(
                                     onClick = { onSelectScreen(Screen.ISLAMIC_GROUNDING) }
                                 )
                             }
+
+                            SidebarNavigationItem(
+                                label = "Kewajiban Ibadah (Fidyah/Kafarat/Wakaf)",
+                                subtitle = "Hisab fidyah, kafarat, wakaf tunai & qurban",
+                                icon = Icons.Default.VolunteerActivism,
+                                selected = currentScreen == Screen.IBADAH_OBLIGATIONS,
+                                badgeText = "4 Modul",
+                                badgeColor = MaterialTheme.colorScheme.secondary,
+                                testTag = "sidebar_nav_ibadah_obligations",
+                                onClick = { onSelectScreen(Screen.IBADAH_OBLIGATIONS) }
+                            )
 
                             if (uiState.featureVisibilityConfig.showShariahRulesCustomization) {
                                 SidebarNavigationItem(
@@ -1160,11 +1247,22 @@ fun AppNavigationDrawerContent(
                 )
 
                 SidebarNavigationItem(
+                    label = "Riwayat Versi & SemVer",
+                    subtitle = "v${com.example.BuildConfig.VERSION_NAME} (Kode ${com.example.BuildConfig.VERSION_CODE})",
+                    icon = Icons.Default.History,
+                    selected = currentScreen == Screen.VERSION_HISTORY,
+                    badgeText = "v${com.example.BuildConfig.VERSION_NAME}",
+                    badgeColor = MaterialTheme.colorScheme.secondary,
+                    testTag = "sidebar_nav_version_history",
+                    onClick = { onSelectScreen(Screen.VERSION_HISTORY) }
+                )
+
+                SidebarNavigationItem(
                     label = "Cadangan Data & Restore",
-                    subtitle = "Enkripsi & pemulihan database lokal",
+                    subtitle = "Cloud Firestore & enkripsi lokal .amanah",
                     icon = Icons.Default.Security,
                     selected = currentScreen == Screen.BACKUP_RESTORE,
-                    badgeText = "Enkripsi",
+                    badgeText = "Cloud/AES",
                     badgeColor = MaterialTheme.colorScheme.primary,
                     testTag = "sidebar_nav_backup_restore",
                     onClick = { onSelectScreen(Screen.BACKUP_RESTORE) }
@@ -1183,8 +1281,8 @@ fun AppNavigationDrawerContent(
 
                 SidebarNavigationItem(
                     label = "Panduan Interaktif & Fiqh",
-                    subtitle = "24 topik edukasi & tutorial aplikasi",
-                    icon = Icons.Default.HelpOutline,
+                    subtitle = "48 topik edukasi & tutorial aplikasi",
+                    icon = Icons.AutoMirrored.Filled.HelpOutline,
                     selected = currentScreen == Screen.INTERACTIVE_GUIDE,
                     testTag = "sidebar_nav_guide",
                     onClick = { onSelectScreen(Screen.INTERACTIVE_GUIDE) }
@@ -1324,7 +1422,7 @@ fun AppNavigationDrawerContent(
                             .testTag("drawer_feedback_footer_button")
                     ) {
                         Text(
-                            text = "Amanah Ledger v2.6\n© 2026 Muhalkarr • Buka Masukan & Changelog",
+                            text = "Amanah Ledger v${com.example.BuildConfig.VERSION_NAME}\n© 2026 Muhalkarr • Buka Masukan & Changelog",
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),

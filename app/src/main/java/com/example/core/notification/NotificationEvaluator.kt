@@ -2,7 +2,10 @@ package com.example.core.notification
 
 import com.example.core.accounting.JournalEntry
 import com.example.core.calendar.HijriCalendarEngine
+import com.example.core.infaq.HijriVaultMonthBucket
+import com.example.core.infaq.HijriVaultMonthTracker
 import com.example.core.infaq.InfaqCalculationType
+import com.example.core.infaq.InfaqDistributionRecord
 import com.example.core.infaq.InfaqRule
 import com.example.core.infaq.SedekahSubuhState
 import com.example.core.qardh.QardhRecord
@@ -11,10 +14,9 @@ import com.example.core.qardh.QardhType
 import com.example.core.scheduler.RecurringTransaction
 import com.example.core.shariah.HaulCalculationMethod
 import com.example.core.shariah.ShariahRulesConfig
-import java.text.SimpleDateFormat
+import com.example.core.util.AmanahFormatters
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 import kotlin.math.round
 
 data class DailyInfaqEvaluation(
@@ -25,6 +27,18 @@ data class DailyInfaqEvaluation(
     val title: String,
     val shortBody: String,
     val expandedBody: String
+)
+
+data class HijriVaultMonthlyEvaluation(
+    val shouldNotify: Boolean,
+    val currentHijriLabel: String,
+    val unpaidPreviousMonths: List<HijriVaultMonthBucket>,
+    val totalUnpaidPreviousAmount: Double,
+    val milestoneTitle: String?,
+    val title: String,
+    val shortBody: String,
+    val expandedBody: String,
+    val dedupeKey: String
 )
 
 data class DebtDueMatch(
@@ -116,8 +130,7 @@ object NotificationEvaluator {
         nowMillis: Long = System.currentTimeMillis(),
         isTest: Boolean = false
     ): DailyInfaqEvaluation {
-        val dayKeyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val todayKey = dayKeyFmt.format(Date(nowMillis))
+        val todayKey = AmanahFormatters.formatIsoDateKey(Date(nowMillis))
         val todayStart = startOfLocalDayMillis(nowMillis)
         val tomorrowStart = todayStart + DAY_MS
 
@@ -465,6 +478,86 @@ object NotificationEvaluator {
             title = title,
             shortBody = shortBody,
             expandedBody = expandedBody
+        )
+    }
+
+    fun evaluateHijriVaultMonthly(
+        config: AmanahNotificationConfig,
+        journalEntries: List<JournalEntry>,
+        infaqDistributions: List<InfaqDistributionRecord> = emptyList(),
+        hijriOffsetDays: Int = 0,
+        nowMillis: Long = System.currentTimeMillis(),
+        isTest: Boolean = false
+    ): HijriVaultMonthlyEvaluation {
+        val nowHijri = HijriCalendarEngine.fromGregorian(Date(nowMillis), manualOffsetDays = hijriOffsetDays)
+        val currentPeriodKey = (nowHijri.year * 100) + nowHijri.month
+        val currentLabel = "${nowHijri.day} ${nowHijri.monthName} ${nowHijri.year} H"
+
+        val buckets = HijriVaultMonthTracker.computeBuckets(
+            journalEntries = journalEntries,
+            distributions = infaqDistributions
+        )
+        val unpaidPrevious = buckets.filter {
+            it.periodKey < currentPeriodKey && it.remainingAmount > 0.5
+        }.sortedBy { it.periodKey }
+        val totalUnpaid = unpaidPrevious.sumOf { it.remainingAmount }
+
+        val milestone = when {
+            nowHijri.month == 9 && nowHijri.day == 1 -> "Awal Bulan Suci Ramadan"
+            nowHijri.month == 9 && nowHijri.day in 21..29 && nowHijri.day % 2 == 1 -> "Malam Ganjil 10 Akhir Ramadan"
+            nowHijri.month == 12 && nowHijri.day in 1..9 -> "10 Hari Awal Dzulhijjah"
+            nowHijri.day == 1 -> "Awal Bulan ${nowHijri.monthName} ${nowHijri.year} H"
+            nowHijri.isAyyamulBidh -> "Ayyamul Bidh (${nowHijri.day} ${nowHijri.monthName})"
+            else -> null
+        }
+
+        val hasAlert = unpaidPrevious.isNotEmpty() || milestone != null
+        val shouldNotify = if (isTest) true else {
+            config.isMasterEnabled && config.zakatHaul.enabled && hasAlert
+        }
+
+        val title = when {
+            isTest -> "[Uji Coba] Pengingat Vault Hijriyah & Momentum Ibadah"
+            unpaidPrevious.isNotEmpty() && milestone != null -> "$milestone • ${unpaidPrevious.size} Bulan Vault Belum Lunas"
+            unpaidPrevious.isNotEmpty() -> "${unpaidPrevious.size} Bulan Hijriyah Vault Belum Tertunaikan"
+            milestone != null -> "Momentum Hijriyah: $milestone"
+            else -> "Ringkasan Hijriyah ($currentLabel)"
+        }
+
+        val shortBody = when {
+            unpaidPrevious.isNotEmpty() -> {
+                val oldest = unpaidPrevious.first()
+                "Tersisa ${AmanahNotificationConfig.formatRupiah(totalUnpaid)} dari ${oldest.shortLabel}" +
+                    if (unpaidPrevious.size > 1) " (+${unpaidPrevious.size - 1} bulan lain)." else "."
+            }
+            milestone != null -> "Hari ini $currentLabel ($milestone). Waktu terbaik menunaikan infaq & sedekah."
+            else -> "Tidak ada tunggakan Virtual Infaq Vault bulan Hijriyah sebelumnya."
+        }
+
+        val expandedBody = buildString {
+            append(shortBody)
+            if (unpaidPrevious.isNotEmpty()) {
+                unpaidPrevious.take(4).forEach { b ->
+                    append("\n• ${b.shortLabel}: sisa ${AmanahNotificationConfig.formatRupiah(b.remainingAmount)}")
+                }
+            }
+            if (milestone != null) {
+                append("\n🌙 Momentum: $milestone ($currentLabel).")
+            }
+        }
+
+        val dedupeKey = "${nowHijri.year}-${nowHijri.month}-${nowHijri.day}-${unpaidPrevious.size}"
+
+        return HijriVaultMonthlyEvaluation(
+            shouldNotify = shouldNotify,
+            currentHijriLabel = currentLabel,
+            unpaidPreviousMonths = unpaidPrevious,
+            totalUnpaidPreviousAmount = totalUnpaid,
+            milestoneTitle = milestone,
+            title = title,
+            shortBody = shortBody,
+            expandedBody = expandedBody,
+            dedupeKey = dedupeKey
         )
     }
 }

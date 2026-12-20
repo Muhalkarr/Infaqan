@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,11 +45,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -59,8 +64,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.analytics.ShariahProjectionEngine
 import com.example.core.calendar.HijriCalendarEngine
 import com.example.core.report.FinancialPdfGenerator
+import com.example.core.report.PdfCalendarMode
 import com.example.core.report.PdfDateRange
 import com.example.core.report.PdfPeriodFilterHelper
 import com.example.core.state.AmanahLedgerViewModel
@@ -69,9 +76,12 @@ import com.example.presentation.components.CashflowBreakdownDetailCard
 import com.example.presentation.components.ComprehensiveSliAnalysisCard
 import com.example.presentation.components.FinancialConditionTraceCard
 import com.example.presentation.components.FlowNode
+import com.example.presentation.components.HaulAndCashflowProjectionCard
+import com.example.presentation.components.HijriMonthComparisonCard
 import com.example.presentation.components.HijriRadialHeatmap
 import com.example.presentation.components.PdfDateRangeCard
 import com.example.presentation.components.SankeyFlowDiagram
+import com.example.presentation.components.ShariahScenarioSimulatorCard
 import com.example.presentation.components.SpendingTrendLineChart
 import com.example.ui.theme.AssetBlue
 import com.example.ui.theme.TacticalSubScreenHeader
@@ -80,6 +90,7 @@ import com.example.ui.theme.White12
 import com.example.ui.theme.White38
 import com.example.ui.theme.White60
 import com.example.ui.theme.White70
+import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,7 +101,7 @@ fun AnalyticsScreen(
     onNavigateToVaultHistory: () -> Unit = {},
     onNavigateToInfaqRules: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var showExportDialog by remember { mutableStateOf(false) }
@@ -100,18 +111,23 @@ fun AnalyticsScreen(
     val isMasked = state.securityConfig.isMaskBalance
     val cardShape = if (isTactical) CutCornerShape(8.dp) else RoundedCornerShape(14.dp)
 
-    val scopedState = remember(state, analyticsDateRange) {
-        if (!analyticsDateRange.isCustomEnabled) state
-        else {
-            val scoped = PdfPeriodFilterHelper.compute(state, analyticsDateRange)
-            state.copy(
-                journalEntries = scoped.filteredEntries,
-                infaqDistributions = scoped.filteredDistributions,
-                walletMutations = scoped.filteredMutations,
-                rezekiNonTunaiList = scoped.filteredRezeki,
-                ibadahDeposits = scoped.filteredIbadahDeposits,
-                sedekahSubuhState = scoped.filteredSubuhState
-            )
+    val scopedState by produceState(initialValue = state, state, analyticsDateRange) {
+        value = if (!analyticsDateRange.isCustomEnabled) {
+            state
+        } else {
+            withContext(Dispatchers.Default) {
+                val scoped = PdfPeriodFilterHelper.compute(state, analyticsDateRange)
+                state.copy(
+                    journalEntries = scoped.filteredEntries,
+                    infaqDistributions = scoped.filteredDistributions,
+                    walletMutations = scoped.filteredMutations,
+                    rezekiNonTunaiList = scoped.filteredRezeki,
+                    ibadahDeposits = scoped.filteredIbadahDeposits,
+                    sedekahSubuhState = scoped.filteredSubuhState,
+                    isPeriodScoped = true,
+                    scopedVaultCarryOverBalance = scoped.carryOverVaultBalance
+                )
+            }
         }
     }
 
@@ -179,11 +195,13 @@ fun AnalyticsScreen(
                         IconButton(
                             onClick = {
                                 val cal = java.util.Calendar.getInstance()
+                                val defaultRange = state.pdfEditorialConfig.defaultDateRangePreset.toPdfDateRange(state.selectedHijriOffset)
                                 val pdfFile = FinancialPdfGenerator.generateMonthlyReportPdf(
                                     context = context,
                                     state = state,
                                     targetMonth = cal.get(java.util.Calendar.MONTH),
-                                    targetYear = cal.get(java.util.Calendar.YEAR)
+                                    targetYear = cal.get(java.util.Calendar.YEAR),
+                                    dateRange = defaultRange
                                 )
                                 FinancialPdfGenerator.viewPdfReport(context, pdfFile)
                                 Toast.makeText(context, "Laporan PDF Berhasil Diunduh!", Toast.LENGTH_SHORT).show()
@@ -267,11 +285,13 @@ fun AnalyticsScreen(
                         IconButton(
                             onClick = {
                                 val cal = java.util.Calendar.getInstance()
+                                val defaultRange = state.pdfEditorialConfig.defaultDateRangePreset.toPdfDateRange(state.selectedHijriOffset)
                                 val pdfFile = FinancialPdfGenerator.generateMonthlyReportPdf(
                                     context = context,
                                     state = state,
                                     targetMonth = cal.get(java.util.Calendar.MONTH),
-                                    targetYear = cal.get(java.util.Calendar.YEAR)
+                                    targetYear = cal.get(java.util.Calendar.YEAR),
+                                    dateRange = defaultRange
                                 )
                                 FinancialPdfGenerator.viewPdfReport(context, pdfFile)
                                 Toast.makeText(context, "Laporan PDF Berhasil Diunduh!", Toast.LENGTH_SHORT).show()
@@ -309,114 +329,181 @@ fun AnalyticsScreen(
             }
         }
     ) { paddingValues ->
-        Column(
+        val trendAnchorDate = remember(analyticsDateRange) {
+            if (analyticsDateRange.isCustomEnabled && analyticsDateRange.endMillis != null) {
+                Date(analyticsDateRange.endMillis!!)
+            } else {
+                Date()
+            }
+        }
+
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(paddingValues),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. Kartu Pemilihan Rentang Waktu & Kalender (Masehi / Hijriyah)
-            PdfDateRangeCard(
-                uiState = state,
-                dateRange = analyticsDateRange,
-                onDateRangeChange = { analyticsDateRange = it },
-                compact = false
-            )
+            item(key = "analytics_date_range") {
+                PdfDateRangeCard(
+                    uiState = state,
+                    dateRange = analyticsDateRange,
+                    onDateRangeChange = { analyticsDateRange = it },
+                    compact = false
+                )
+            }
 
             // 2. Audit Spiritual Liquidity Index (SLI) & Rasio Infaq
-            ComprehensiveSliAnalysisCard(
-                state = scopedState,
-                onNavigateToVaultHistory = onNavigateToVaultHistory,
-                onNavigateToInfaqRules = onNavigateToInfaqRules,
-                isMasked = isMasked,
-                onToggleMask = { viewModel.toggleBalancePrivacy() }
-            )
+            item(key = "analytics_sli_audit") {
+                ComprehensiveSliAnalysisCard(
+                    state = scopedState,
+                    onNavigateToVaultHistory = onNavigateToVaultHistory,
+                    onNavigateToInfaqRules = onNavigateToInfaqRules,
+                    isMasked = isMasked,
+                    onToggleMask = { viewModel.toggleBalancePrivacy() }
+                )
+            }
 
             // 3. Rapor Kesehatan Keuangan & Jejak Transaksi Pembentuk
-            FinancialConditionTraceCard(
-                state = scopedState,
-                isMasked = isMasked,
-                onToggleMask = { viewModel.toggleBalancePrivacy() }
-            )
+            item(key = "analytics_financial_trace") {
+                FinancialConditionTraceCard(
+                    state = scopedState,
+                    isMasked = isMasked,
+                    onToggleMask = { viewModel.toggleBalancePrivacy() }
+                )
+            }
 
             // 4. Rincian Terperinci Aliran Arus Kas & Tabungan Bersih
-            CashflowBreakdownDetailCard(state = scopedState, isMasked = isMasked)
+            item(key = "analytics_cashflow_breakdown") {
+                CashflowBreakdownDetailCard(state = scopedState, isMasked = isMasked)
+            }
+
+            // 4B. Proyeksi Haul 354 Hari & Kebutuhan Dana Darurat (menggunakan state penuh & transaksi rutin)
+            item(key = "analytics_haul_projection") {
+                HaulAndCashflowProjectionCard(state = state, isMasked = isMasked)
+            }
+
+            // 4C. Simulator What-If Arus Kas, Efisiensi & Nisab Emas
+            item(key = "analytics_scenario_simulator") {
+                val baselineProjection = remember(state) {
+                    ShariahProjectionEngine.compute(state)
+                }
+                ShariahScenarioSimulatorCard(
+                    projection = baselineProjection,
+                    currentGoldPricePerGram = state.goldPricePerGram,
+                    currencySymbol = state.primaryCurrencySymbol,
+                    isMasked = isMasked
+                )
+            }
 
             // 5. Sankey Flow Diagram (Visualisasi Sumber Rezeki ke Belanja & Vault)
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = cardShape,
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Sankey Cashflow Arus Dana",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Visualisasi aliran dari sumber rezeki ke pos belanja, vault infaq, dan akumulasi harta.",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    SankeyFlowDiagram(sources = sources, targets = targets, isMasked = isMasked)
+            item(key = "analytics_sankey") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = cardShape,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Sankey Cashflow Arus Dana",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Visualisasi aliran dari sumber rezeki ke pos belanja, vault infaq, dan akumulasi harta.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        SankeyFlowDiagram(sources = sources, targets = targets, isMasked = isMasked)
+                    }
                 }
             }
 
-            // 6. Grafik Tren Belanja Harian & Kepatuhan Batas
-            SpendingTrendLineChart(
-                journalEntries = scopedState.journalEntries,
-                budgets = scopedState.budgets,
-                isMasked = isMasked,
-                isTactical = isTactical
-            )
+            // 6. Grafik Tren Pengeluaran & Pendapatan (Masehi / Hijriyah)
+            item(key = "analytics_spending_trend") {
+                SpendingTrendLineChart(
+                    journalEntries = scopedState.journalEntries,
+                    budgets = scopedState.budgets,
+                    isMasked = isMasked,
+                    isTactical = isTactical,
+                    calendarMode = analyticsDateRange.calendarMode,
+                    hijriOffsetDays = state.selectedHijriOffset,
+                    anchorDate = trendAnchorDate,
+                    onCalendarModeChange = { newMode ->
+                        if (analyticsDateRange.calendarMode != newMode) {
+                            analyticsDateRange = if (!analyticsDateRange.isCustomEnabled) {
+                                PdfDateRange.allTime(newMode)
+                            } else {
+                                analyticsDateRange.copy(calendarMode = newMode)
+                            }
+                        }
+                    }
+                )
+            }
+
+            // 6B. Perbandingan Bulan-ke-Bulan (MoM) Kalender Hijriah
+            item(key = "analytics_hijri_mom_comparison") {
+                HijriMonthComparisonCard(
+                    journalEntries = state.journalEntries,
+                    accounts = state.accounts,
+                    hijriOffsetDays = state.selectedHijriOffset,
+                    anchorDate = trendAnchorDate,
+                    isMasked = isMasked,
+                    isTactical = isTactical
+                )
+            }
 
             // 7. Monitor Kesehatan Alokasi Anggaran Bulanan
-            BudgetAllocationHealthChart(
-                budgets = scopedState.budgets,
-                getMonthlySpent = { accountId ->
-                    scopedState.getMonthlySpentForAccount(accountId)
-                },
-                isMasked = isMasked,
-                isTactical = isTactical
-            )
+            item(key = "analytics_budget_health") {
+                BudgetAllocationHealthChart(
+                    budgets = scopedState.budgets,
+                    getMonthlySpent = { accountId ->
+                        scopedState.getMonthlySpentForAccount(accountId)
+                    },
+                    isMasked = isMasked,
+                    isTactical = isTactical
+                )
+            }
 
             // 8. Hijri Radial Heatmap Kedermawanan
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = cardShape,
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Hijri Radial Heatmap Infaq",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Intensitas kedermawanan sepanjang 12 bulan kalender Hijriah (Emas = Ramadan & Puncak Berkah).",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HijriRadialHeatmap(entries = scopedState.journalEntries)
+            item(key = "analytics_hijri_heatmap") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = cardShape,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Hijri Radial Heatmap Infaq",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Intensitas kedermawanan sepanjang 12 bulan kalender Hijriah (Emas = Ramadan & Puncak Berkah).",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HijriRadialHeatmap(entries = scopedState.journalEntries)
+                    }
                 }
             }
         }
     }
 
     if (showExportDialog) {
-        val csvPreview = buildString {
-            appendLine("ID;Tanggal_Masehi;Tahun_Hijriah;Bulan_Hijriah;Hari_Hijriah;Keterangan;Tipe;Total_Debit;Total_Kredit;Status")
-            for (e in state.journalEntries) {
-                appendLine("${e.id.take(8)};${e.gregorianDate};${e.hijriYear};${e.hijriMonth};${e.hijriDay};${e.description};${e.transactionType};${e.totalDebit};${e.totalCredit};BALANCED")
+        val csvPreview = remember(state.journalEntries) {
+            buildString {
+                appendLine("ID;Tanggal_Masehi;Tahun_Hijriah;Bulan_Hijriah;Hari_Hijriah;Keterangan;Tipe;Total_Debit;Total_Kredit;Status")
+                for (e in state.journalEntries) {
+                    appendLine("${e.id.take(8)};${e.gregorianDate};${e.hijriYear};${e.hijriMonth};${e.hijriDay};${e.description};${e.transactionType};${e.totalDebit};${e.totalCredit};BALANCED")
+                }
             }
         }
 

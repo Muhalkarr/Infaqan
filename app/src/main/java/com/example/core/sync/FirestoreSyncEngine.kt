@@ -3,6 +3,7 @@ package com.example.core.sync
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.room.withTransaction
 import com.example.R
 import com.example.core.accounting.AccountCategory
@@ -45,11 +46,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import com.example.core.util.AmanahFormatters
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 enum class SyncStateStatus {
     IDLE,
@@ -59,6 +59,7 @@ enum class SyncStateStatus {
     OFFLINE_ONLY
 }
 
+@Immutable
 data class SyncState(
     val status: SyncStateStatus = SyncStateStatus.IDLE,
     val lastSyncedTimeMillis: Long = 0L,
@@ -68,6 +69,7 @@ data class SyncState(
     val isAutoSyncEnabled: Boolean = true
 )
 
+@Immutable
 data class CloudSnapshotSummary(
     val exists: Boolean = false,
     val updatedAtMillis: Long = 0L,
@@ -78,6 +80,7 @@ data class CloudSnapshotSummary(
     val hasPreferences: Boolean = false
 )
 
+@Immutable
 data class CloudRestorePayload(
     val entries: List<JournalEntry>,
     val wallets: List<WalletAccount>,
@@ -122,8 +125,6 @@ class FirestoreSyncEngine(
             null
         }
     }
-
-    private val timeFormat = SimpleDateFormat("dd MMM yyyy HH:mm", Locale("id", "ID"))
 
     private fun safeDeviceName(): String {
         return try {
@@ -275,7 +276,7 @@ class FirestoreSyncEngine(
                 ?: metaSnap.getLong("updatedAtMillis")
                 ?: 0L
             val formatted = if (updatedAtTimestamp > 0L) {
-                timeFormat.format(Date(updatedAtTimestamp))
+                AmanahFormatters.formatDateTimeSimple(Date(updatedAtTimestamp))
             } else {
                 "Tersimpan di Cloud"
             }
@@ -531,6 +532,7 @@ class FirestoreSyncEngine(
                         "receiptNumber" to d.receiptNumber,
                         "notes" to d.notes,
                         "isVerified" to d.isVerified,
+                        "linkedJournalEntryId" to d.linkedJournalEntryId,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 }
@@ -564,7 +566,7 @@ class FirestoreSyncEngine(
             _syncState.value = SyncState(
                 status = SyncStateStatus.SUCCESS,
                 lastSyncedTimeMillis = now,
-                lastSyncedTimeString = timeFormat.format(Date(now)),
+                lastSyncedTimeString = AmanahFormatters.formatDateTimeSimple(Date(now)),
                 itemsSyncedCount = totalSynced,
                 errorMessage = null
             )
@@ -586,6 +588,13 @@ class FirestoreSyncEngine(
     suspend fun restoreFromCloud(
         userId: String,
         replaceLocal: Boolean = true
+    ): Result<CloudRestorePayload> {
+        val fetched = fetchCloudRestorePayload(userId).getOrElse { return Result.failure(it) }
+        return applyCloudRestorePayload(fetched, replaceLocal)
+    }
+
+    suspend fun fetchCloudRestorePayload(
+        userId: String
     ): Result<CloudRestorePayload> = withContext(Dispatchers.IO) {
         val fs = validateCloudPrerequisites(userId).getOrElse { return@withContext Result.failure(it) }
 
@@ -803,7 +812,8 @@ class FirestoreSyncEngine(
                         programName = doc.getString("programName") ?: "Penyaluran Mandiri",
                         receiptNumber = doc.getString("receiptNumber") ?: "",
                         notes = doc.getString("notes") ?: "",
-                        isVerified = doc.getBoolean("isVerified") ?: true
+                        isVerified = doc.getBoolean("isVerified") ?: true,
+                        linkedJournalEntryId = doc.getString("linkedJournalEntryId") ?: ""
                     )
                 } catch (_: Exception) { null }
             }
@@ -831,10 +841,62 @@ class FirestoreSyncEngine(
                 } catch (_: Exception) { null }
             }
 
-            // 11. Persist atomically into local Room database
+            val payload = CloudRestorePayload(
+                entries = restoredEntries,
+                wallets = restoredWallets,
+                goals = restoredGoals,
+                qardh = restoredQardh,
+                budgets = restoredBudgets,
+                sedekahState = sedekahState,
+                rules = restoredRules,
+                recurring = restoredRecurring,
+                distributions = restoredDistributions,
+                rezekiNonTunai = restoredRezeki,
+                walletMutations = restoredMutations,
+                ibadahDeposits = restoredDeposits,
+                preferences = restoredPreferences
+            )
+            _syncState.value = _syncState.value.copy(status = SyncStateStatus.IDLE, errorMessage = null)
+            Result.success(payload)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            logFirestoreError("fetchCloudRestorePayload", userId, e)
+            _syncState.value = _syncState.value.copy(
+                status = SyncStateStatus.ERROR,
+                errorMessage = "Gagal mengambil data Cloud: ${e.localizedMessage}"
+            )
+            Result.failure(e)
+        }
+    }
+
+    suspend fun applyCloudRestorePayload(
+        payload: CloudRestorePayload,
+        replaceLocal: Boolean = true
+    ): Result<CloudRestorePayload> = withContext(Dispatchers.IO) {
+        _syncState.value = _syncState.value.copy(
+            status = SyncStateStatus.SYNCING,
+            errorMessage = null
+        )
+        try {
+            val restoredEntries = payload.entries
+            val restoredWallets = payload.wallets
+            val restoredGoals = payload.goals
+            val restoredQardh = payload.qardh
+            val restoredBudgets = payload.budgets
+            val sedekahState = payload.sedekahState
+            val restoredRules = payload.rules
+            val restoredRecurring = payload.recurring
+            val restoredDistributions = payload.distributions
+            val restoredRezeki = payload.rezekiNonTunai
+            val restoredMutations = payload.walletMutations
+            val restoredDeposits = payload.ibadahDeposits
+
+            // Persist atomically into local Room database
             database.withTransaction {
                 if (replaceLocal) {
                     database.journalDao().clearAll()
+                    database.doubleEntryLedgerDao().clearTransactionsAndEntries()
                     database.walletDao().clearAll()
                     database.ibadahGoalDao().clearAll()
                     database.qardhDao().clearAll()
@@ -845,7 +907,14 @@ class FirestoreSyncEngine(
                     database.rezekiNonTunaiDao().deleteAll()
                     database.sedekahSubuhDao().clearAll()
                 }
-                if (restoredEntries.isNotEmpty()) database.journalDao().insertAll(restoredEntries.map { EntityMappers.toEntity(it) })
+                database.doubleEntryLedgerDao().insertAccountsIfMissing(
+                    com.example.core.database.DoubleEntryMappers.defaultChartOfAccounts()
+                        .map { com.example.core.database.DoubleEntryMappers.toEntity(it) }
+                )
+                if (restoredEntries.isNotEmpty()) {
+                    database.journalDao().insertAll(restoredEntries.map { EntityMappers.toEntity(it) })
+                    database.doubleEntryLedgerDao().mirrorJournalEntries(restoredEntries)
+                }
                 if (restoredWallets.isNotEmpty()) database.walletDao().insertAll(restoredWallets.map { EntityMappers.toEntity(it) })
                 if (restoredGoals.isNotEmpty()) database.ibadahGoalDao().insertAll(restoredGoals.map { EntityMappers.toEntity(it) })
                 if (restoredQardh.isNotEmpty()) database.qardhDao().insertAll(restoredQardh.map { EntityMappers.toEntity(it) })
@@ -892,32 +961,16 @@ class FirestoreSyncEngine(
             _syncState.value = SyncState(
                 status = SyncStateStatus.SUCCESS,
                 lastSyncedTimeMillis = now,
-                lastSyncedTimeString = timeFormat.format(Date(now)),
+                lastSyncedTimeString = AmanahFormatters.formatDateTimeSimple(Date(now)),
                 itemsSyncedCount = totalRestored,
                 errorMessage = null
             )
 
-            Result.success(
-                CloudRestorePayload(
-                    entries = restoredEntries,
-                    wallets = restoredWallets,
-                    goals = restoredGoals,
-                    qardh = restoredQardh,
-                    budgets = restoredBudgets,
-                    sedekahState = sedekahState,
-                    rules = restoredRules,
-                    recurring = restoredRecurring,
-                    distributions = restoredDistributions,
-                    rezekiNonTunai = restoredRezeki,
-                    walletMutations = restoredMutations,
-                    ibadahDeposits = restoredDeposits,
-                    preferences = restoredPreferences
-                )
-            )
+            Result.success(payload)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            logFirestoreError("restoreFromCloud", userId, e)
+            logFirestoreError("applyCloudRestorePayload", "local_room_apply", e)
             _syncState.value = _syncState.value.copy(
                 status = SyncStateStatus.ERROR,
                 errorMessage = "Gagal memulihkan dari Cloud: ${e.localizedMessage}"

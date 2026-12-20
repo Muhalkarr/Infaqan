@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.core.accounting.JournalEntry
 import com.example.core.accounting.JournalLine
 import com.example.core.budget.BudgetAllocation
@@ -37,6 +39,9 @@ import com.example.core.rezeki.RezekiNonTunaiRecord
 @Database(
     entities = [
         JournalEntryEntity::class,
+        LedgerAccountEntity::class,
+        LedgerTransactionEntity::class,
+        LedgerEntryEntity::class,
         WalletAccountEntity::class,
         IbadahGoalEntity::class,
         QardhRecordEntity::class,
@@ -49,12 +54,13 @@ import com.example.core.rezeki.RezekiNonTunaiRecord
         InfaqDistributionEntity::class,
         RezekiNonTunaiEntity::class
     ],
-    version = 8,
+    version = 10,
     exportSchema = false
 )
 abstract class AmanahDatabase : RoomDatabase() {
     abstract fun journalDao(): JournalEntryDao
     fun transactionDao(): TransactionDao = journalDao()
+    abstract fun doubleEntryLedgerDao(): DoubleEntryLedgerDao
     abstract fun walletDao(): WalletDao
     abstract fun ibadahGoalDao(): IbadahGoalDao
     abstract fun qardhDao(): QardhDao
@@ -72,13 +78,96 @@ abstract class AmanahDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AmanahDatabase? = null
 
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `accounts` (
+                        `id` TEXT NOT NULL,
+                        `code` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `normalBalance` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `isCustom` INTEGER NOT NULL,
+                        `isActive` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_code` ON `accounts` (`code`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_category` ON `accounts` (`category`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_accounts_isActive` ON `accounts` (`isActive`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `transactions` (
+                        `id` TEXT NOT NULL,
+                        `transactionDateMillis` INTEGER NOT NULL,
+                        `hijriYear` INTEGER NOT NULL,
+                        `hijriMonth` INTEGER NOT NULL,
+                        `hijriDay` INTEGER NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `transactionType` TEXT NOT NULL,
+                        `referenceNumber` TEXT NOT NULL,
+                        `totalDebit` REAL NOT NULL,
+                        `totalCredit` REAL NOT NULL,
+                        `isBalanced` INTEGER NOT NULL,
+                        `isPosted` INTEGER NOT NULL,
+                        `receiptAttachmentJson` TEXT,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_transactionDateMillis` ON `transactions` (`transactionDateMillis`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_transactionType` ON `transactions` (`transactionType`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_transactionDateMillis_transactionType` ON `transactions` (`transactionDateMillis`, `transactionType`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_isBalanced` ON `transactions` (`isBalanced`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_isPosted` ON `transactions` (`isPosted`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `entries` (
+                        `id` TEXT NOT NULL,
+                        `transactionId` TEXT NOT NULL,
+                        `accountId` TEXT NOT NULL,
+                        `debit` REAL NOT NULL,
+                        `credit` REAL NOT NULL,
+                        `lineOrder` INTEGER NOT NULL,
+                        `memo` TEXT NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`transactionId`) REFERENCES `transactions`(`id`) ON UPDATE CASCADE ON DELETE CASCADE,
+                        FOREIGN KEY(`accountId`) REFERENCES `accounts`(`id`) ON UPDATE CASCADE ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_entries_transactionId` ON `entries` (`transactionId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_entries_accountId` ON `entries` (`accountId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_entries_accountId_transactionId` ON `entries` (`accountId`, `transactionId`)")
+            }
+        }
+
+        val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `infaq_distributions` ADD COLUMN `linkedJournalEntryId` TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AmanahDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AmanahDatabase::class.java,
                     "amanah_ledger_syariah.db"
-                ).fallbackToDestructiveMigration()
+                ).addMigrations(MIGRATION_8_9, MIGRATION_9_10)
+                    .fallbackToDestructiveMigration(false)
                     .build()
                 INSTANCE = instance
                 instance
@@ -360,6 +449,11 @@ object EntityMappers {
     }
 
     fun toEntity(r: RecurringTransaction): RecurringTransactionEntity {
+        val persistedNote = RecurringTransaction.encodeHijriScheduleTag(
+            note = r.note,
+            useHijri = r.useHijriMonthlySchedule,
+            hijriDay = r.hijriDayOfMonth
+        )
         return RecurringTransactionEntity(
             id = r.id,
             title = r.title,
@@ -378,12 +472,13 @@ object EntityMappers {
             lastExecutedPeriodKey = r.lastExecutedPeriodKey,
             lastExecutionTimestamp = r.lastExecutionTimestamp,
             nextDueDateMillis = r.nextDueDate.time,
-            note = r.note,
+            note = persistedNote,
             updatedAtMillis = System.currentTimeMillis()
         )
     }
 
     fun toDomain(e: RecurringTransactionEntity): RecurringTransaction {
+        val parsedHijriDay = RecurringTransaction.parseHijriScheduleTag(e.note)
         return RecurringTransaction(
             id = e.id,
             title = e.title,
@@ -402,7 +497,9 @@ object EntityMappers {
             lastExecutedPeriodKey = e.lastExecutedPeriodKey,
             lastExecutionTimestamp = e.lastExecutionTimestamp,
             nextDueDate = Date(e.nextDueDateMillis),
-            note = e.note
+            note = RecurringTransaction.stripHijriScheduleTag(e.note),
+            useHijriMonthlySchedule = parsedHijriDay != null,
+            hijriDayOfMonth = parsedHijriDay ?: 1
         )
     }
 
@@ -448,6 +545,7 @@ object EntityMappers {
             receiptNumber = d.receiptNumber,
             notes = d.notes,
             isVerified = d.isVerified,
+            linkedJournalEntryId = d.linkedJournalEntryId,
             updatedAtMillis = System.currentTimeMillis()
         )
     }
@@ -464,7 +562,8 @@ object EntityMappers {
             programName = e.programName,
             receiptNumber = e.receiptNumber,
             notes = e.notes,
-            isVerified = e.isVerified
+            isVerified = e.isVerified,
+            linkedJournalEntryId = e.linkedJournalEntryId
         )
     }
 

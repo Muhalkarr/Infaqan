@@ -56,7 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,9 +76,8 @@ import com.example.core.state.AmanahLedgerViewModel
 import com.example.core.wallet.WalletAccount
 import com.example.presentation.components.ExperimentalBadge
 import com.example.presentation.components.ExperimentalNoticeCard
+import com.example.core.util.AmanahFormatters
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,7 +89,7 @@ fun ShariahComplianceAuditScreen(
     onEditTransaction: (String) -> Unit = {},
     onOpenDrawer: () -> Unit
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     val auditSummary = remember(state.journalEntries, state.haulStartDate, state.purifiedAuditEntryIds) {
         ShariahComplianceAuditEngine.auditAllEntries(state)
@@ -110,8 +109,7 @@ fun ShariahComplianceAuditScreen(
         }
     }
 
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
-    val sdf = remember { SimpleDateFormat("dd/MM/yyyy", Locale("id", "ID")) }
+    val nf = AmanahFormatters.numberFormat()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -450,7 +448,7 @@ fun ShariahComplianceAuditScreen(
                             ) {
                                 Text(item.description, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(sdf.format(item.date), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(AmanahFormatters.formatDateSlash(item.date), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
 
                             Row(

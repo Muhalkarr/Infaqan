@@ -1,5 +1,6 @@
 package com.example.core.shariah
 
+import androidx.compose.runtime.Immutable
 import java.io.Serializable
 
 enum class ShariahMazhab(val displayName: String, val description: String) : Serializable {
@@ -19,6 +20,7 @@ enum class HaulCalculationMethod(val title: String, val days: Int, val rate: Dou
     MASEHI("Tahun Masehi (Syamsiyah / Standar AAOIFI)", 365, 2.577, "Siklus tahun masehi 365 hari dengan penyesuaian tarif 2.577% (2.5% × 365/354) sesuai Standar Syariah Internasional AAOIFI No. 35.")
 }
 
+@Immutable
 data class ShariahRulesConfig(
     val goldNisabGram: Double = 85.0,
     val silverNisabGram: Double = 595.0,
@@ -33,6 +35,7 @@ data class ShariahRulesConfig(
     val defaultSilverPricePerGram: Double = 18000.0
 ) : Serializable
 
+@Immutable
 data class ShariahRuling(
     val id: String,
     val title: String,

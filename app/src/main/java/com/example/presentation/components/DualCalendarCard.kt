@@ -51,13 +51,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.calendar.HijriCalendarEngine
 import com.example.core.calendar.HijriDate
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.AssetBlue
 import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.GoldLight
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
 @Composable
 fun DualCalendarCard(
@@ -81,13 +80,13 @@ fun DualCalendarCard(
 
     // Gregorian Date Formats
     val masehiDayName = remember(activeDate) {
-        SimpleDateFormat("EEEE", Locale("id", "ID")).format(activeDate)
+        AmanahFormatters.formatDayNameFull(activeDate)
     }
     val masehiDayNum = remember(activeDate) {
-        SimpleDateFormat("d", Locale("id", "ID")).format(activeDate)
+        AmanahFormatters.formatDayNumber(activeDate)
     }
     val masehiMonthYear = remember(activeDate) {
-        SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(activeDate)
+        AmanahFormatters.formatMonthYear(activeDate)
     }
 
     // Islamic / Hijri metadata

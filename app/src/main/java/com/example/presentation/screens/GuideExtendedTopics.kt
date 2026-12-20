@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,17 +15,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.BusinessCenter
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VerifiedUser
+import com.example.BuildConfig
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,6 +74,7 @@ fun TopicSliAnalyticsGuideContent(onTryAction: () -> Unit) {
                         Text("• Spiritual Liquidity Index (SLI): Infaq Vault ÷ Belanja Konsumsi — mengukur porsi sedekah dibanding gaya hidup Anda.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
                         Text("• Rasio dari Total Pendapatan: Infaq Vault ÷ Total Pendapatan (Kasab + Non-Kasab) — memudahkan verifikasi manual dari total pemasukan.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         Text("• Rincian Pembentuk Nominal Infaq: Melacak asal angka infaq (alokasi pemasukan, round-up belanja, infaq syukur, dan sedekah langsung).", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("• Proyeksi Haul 354 Hari & Dana Darurat: Memprediksi saldo akhir Haul & kebutuhan likuiditas 3–12 bulan berdasarkan transaksi rutin dan histori belanja.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
                         Text("• Kalkulator Simulasi Uji Hitung Manual: Uji coba dan cocokkan langsung angka pendapatan, konsumsi, serta target tarif infaq Anda.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
@@ -83,7 +88,7 @@ fun TopicSliAnalyticsGuideContent(onTryAction: () -> Unit) {
                 "Bandingkan kartu 'SLI (vs Konsumsi)' dan 'Rasio dr Pendapatan' untuk memahami dua sudut pandang rasio infaq.",
                 "Buka bagian 'Rincian Pembentuk Nominal Infaq' untuk melihat sumber transaksi pembentuk saldo Vault.",
                 "Gunakan 'Simulasi & Uji Hitung Audit Manual' jika ingin mencocokkan perhitungan pribadi dengan rekan atau penasihat keuangan.",
-                "Periksa rasio konsumsi primer vs sekunder untuk mencegah pemborosan (israf)."
+                "Tinjau kartu Proyeksi Haul & Dana Darurat serta rasio konsumsi untuk mencegah pemborosan (israf)."
             )
         )
 
@@ -97,7 +102,9 @@ fun TopicSliAnalyticsGuideContent(onTryAction: () -> Unit) {
             onClick = onTryAction,
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
         ) {
             Icon(Icons.Default.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
@@ -168,7 +175,9 @@ fun TopicZakatReportGuideContent(onTryAction: () -> Unit) {
             onClick = onTryAction,
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
         ) {
             Icon(Icons.Default.Assessment, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
@@ -178,16 +187,16 @@ fun TopicZakatReportGuideContent(onTryAction: () -> Unit) {
 }
 
 // -------------------------------------------------------------------------------------------------
-// TOPIC 27: NOTIFIKASI PENGINGAT PENYALURAN VIRTUAL INFAQ VAULT
+// TOPIC 27: PUSAT NOTIFIKASI & PENGINGAT SYARIAH TERKUSTOMISASI
 // -------------------------------------------------------------------------------------------------
 @Composable
 fun TopicInfaqNotificationGuideContent(onTryAction: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         IslamicDalilCard(
-            source = "QS. Al-Baqarah: 148 & HR. Bukhari No. 1430",
+            source = "QS. Al-Baqarah: 148 & HR. Bukhari No. 2400",
             arabicText = "﴿فَاسْتَبِقُوا الْخَيْرَاتِ﴾",
-            translation = "Maka berlomba-lombalah kamu dalam berbuat kebaikan.",
-            fiqhNote = "Harta yang telah diniatkan untuk infaq dan masuk ke Virtual Infaq Vault pada hakikatnya adalah hak mustahiq. Menyegerakan penyalurannya mencegah kelalaian serta mempercepat manfaat bagi penerima."
+            translation = "Maka berlomba-lombalah kamu dalam berbuat kebaikan (dan menunaikan amanah tepat waktu).",
+            fiqhNote = "Menyegerakan infaq/sedekah harian, melunasi janji hutang Qardh sesuai jatuh tempo, dan menunaikan zakat tepat saat masuk Haul adalah ikhtiar menjaga amanah harta."
         )
 
         Card(
@@ -200,7 +209,7 @@ fun TopicInfaqNotificationGuideContent(onTryAction: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Pengingat Jadwal Penyaluran Dana Vault", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("3 Pilar Pengingat Otomatis & Kustom Penuh", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 }
 
                 Surface(
@@ -210,40 +219,43 @@ fun TopicInfaqNotificationGuideContent(onTryAction: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("• Frekuensi Harian atau Mingguan: Pilih pengingat setiap hari atau setiap hari Jumat/akhir pekan sesuai kebiasaan beramal Anda.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
-                        Text("• Jam Kustom Presisi: Tentukan pukul berapa notifikasi muncul (misal pukul 05:30 usai Subuh atau pukul 11:30 jelang Jumat).", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                        Text("• Uji Coba Instan: Tersedia tombol kirim tes notifikasi di Pengaturan untuk memastikan izin notifikasi perangkat aktif.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("• Pengingat Infaq Harian & Virtual Vault: Pilih jadwal harian atau mingguan (misal Jumat pagi), tentukan jam/menit presisi, serta atur target infaq.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("• Pengingat Jatuh Tempo Hutang Qardh: Aktifkan alarm H-1 s/d H-14 sebelum tenggat pelunasan agar tidak lalai membayar kewajiban.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        Text("• Pengingat Jadwal Haul Zakat: Dapatkan notifikasi berkala menjelang genap 1 tahun haul (Hijriyah/Masehi) berdasarkan data saldo nisab Anda.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("• Kontrol Izin & Uji Coba Instan: Dilengkapi dialog permintaan izin notifikasi Android 13+ dan tombol kirim tes notifikasi per kategori.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
 
         IslamicStepByStepCard(
-            title = "Langkah Mengatur Pengingat Notifikasi Vault:",
+            title = "Langkah Mengatur Pusat Notifikasi Terkustomisasi:",
             steps = listOf(
-                "Buka 'Pengaturan Terpusat' lalu pilih tab 'Infaq & Notifikasi'.",
-                "Aktifkan sakelar 'Pengingat Penyaluran Infaq Vault' (izinkan akses notifikasi jika diminta sistem Android).",
-                "Pilih frekuensi pengingat: Harian atau Mingguan (pilih hari pilihan seperti Jumat).",
-                "Atur jam dan menit pengingat yang paling nyaman bagi Anda.",
-                "Ketuk tombol uji notifikasi untuk memastikan pengingat berjalan lancar."
+                "Buka menu 'Notifikasi & Pengingat' dari Sidebar atau 'Pengaturan Terpusat'.",
+                "Izinkan akses notifikasi perangkat (POST_NOTIFICATIONS) saat diminta sistem Android.",
+                "Atur sakelar serta jadwal masing-masing pengingat: Infaq Harian / Vault, Jatuh Tempo Qardh (atur hari H-N), dan Jadwal Haul Zakat.",
+                "Sesuaikan jam, menit, pesan pengingat, serta preferensi getar atau mode sunyi malam hari.",
+                "Ketuk tombol uji notifikasi untuk memverifikasi alarm WorkManager berjalan akurat di latar belakang."
             )
         )
 
         IslamicQACard(
-            question = "Apakah notifikasi akan tetap mengingatkan jika saldo Virtual Infaq Vault masih nol?",
-            answer = "Pengingat dirancang untuk mendorong disiplin penyaluran saat terdapat dana infaq terakumulasi dan menjaga kebiasaan evaluasi berkala agar dana titipan tidak mengendap terlalu lama.",
-            reference = "Adab Penyaluran Amanah & Kebijakan Pengingat Amanah Ledger"
+            question = "Apakah pengingat Qardh dan Haul Zakat menyesuaikan data keuangan saya secara real-time?",
+            answer = "Ya. Worker latar belakang memeriksa posisi hutang/piutang Qardh aktif yang belum lunas serta progres masa haul harta nisab dari database Room Anda sebelum menampilkan pengingat yang relevan.",
+            reference = "Adab Pelunasan Hutang & Manajemen Pengingat Amanah Ledger"
         )
 
         Button(
             onClick = onTryAction,
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
         ) {
             Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Atur Jadwal Notifikasi di Pengaturan", fontWeight = FontWeight.Bold)
+            Text("Buka Pusat Notifikasi & Pengingat", fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -309,7 +321,9 @@ fun TopicBusinessZakatGuideContent(onTryAction: () -> Unit) {
             onClick = onTryAction,
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
         ) {
             Icon(Icons.Default.BusinessCenter, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
@@ -378,7 +392,9 @@ fun TopicGoldAndShariahAuditGuideContent(
                 onClick = onOpenGoldTracker,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
             ) {
                 Text("Pelacak Emas", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondary)
             }
@@ -386,7 +402,9 @@ fun TopicGoldAndShariahAuditGuideContent(
                 onClick = onOpenShariahAudit,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
             ) {
                 Text("Audit Syariah", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
@@ -446,7 +464,9 @@ fun TopicRulesAndCustomizationGuideContent(
                 onClick = onOpenShariahRules,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
             ) {
                 Text("Rules Studio", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
@@ -454,7 +474,9 @@ fun TopicRulesAndCustomizationGuideContent(
                 onClick = onOpenSettings,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
             ) {
                 Text("Pengaturan Modul", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondary)
             }
@@ -511,7 +533,9 @@ fun TopicReceiptArchiveGuideContent(onTryAction: () -> Unit) {
             onClick = onTryAction,
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
         ) {
             Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
@@ -543,7 +567,7 @@ fun TopicWidgetsAndThemeGuideContent(onTryAction: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("3 Widget Layar Utama & Pilihan Tema Visual", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("4 Widget Layar Utama Interaktif & Tema Visual", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 }
 
                 Surface(
@@ -553,10 +577,11 @@ fun TopicWidgetsAndThemeGuideContent(onTryAction: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("• Widget Sedekah Subuh: Catat dan pantau streak sedekah fajar langsung dari layar depan ponsel.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
-                        Text("• Widget Target Ibadah: Pantau progres tabungan Qurban, Aqiqah, atau Umroh sekilas tanpa membuka aplikasi.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
-                        Text("• Widget Ringkasan Kas: Pantau arus pemasukan, pengeluaran, dan saldo Vault (mendukung sensor saldo).", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
-                        Text("• Tema & Skala Teks: Pilih tema Terang, Gelap, Sistem, atau Protokol Taktis (Gelap/Terang) dan atur ukuran huruf sesuai kenyamanan mata.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        Text("• Widget Ringkasan Kas: Saldo likuid & total aset, arus masuk/keluar bulanan, tombol privasi pintar, dan pintasan Catat (+) instan.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("• Widget Sedekah Subuh: Pantau streak, indikator 7 hari terakhir, dan catat kilat +Rp 10rb sekali ketuk langsung dari beranda.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("• Widget Target Ibadah: Pantau progres tabungan Qurban/Umroh lengkap dengan tombol < > untuk mengganti target langsung di widget.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("• Widget Brankas Infaq & Zakat: Pantau saldo Virtual Infaq Vault, progres Nisab Emas 85g, serta estimasi Zakat Maal 2.5% real-time.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("• Sinkronisasi Tema & Privasi Pintar: Seluruh widget otomatis mengikuti 7 tema (termasuk Protokol Taktis Gelap/Terang) dan menyamarkan nominal saat Mode Privasi atau Kunci PIN aktif.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -566,8 +591,8 @@ fun TopicWidgetsAndThemeGuideContent(onTryAction: () -> Unit) {
             title = "Cara Memasang Widget & Mengubah Tema:",
             steps = listOf(
                 "Tekan lama area kosong di layar utama (Home Screen) Android Anda, lalu pilih 'Widget'.",
-                "Cari 'AmanahLedger Syariah' dan seret widget Sedekah Subuh, Target Ibadah, atau Ringkasan Kas ke layar.",
-                "Untuk mengganti tema atau skala teks, buka 'Pengaturan Terpusat' → 'Tema & Privasi' atau 'Skala Teks'."
+                "Cari 'AmanahLedger' dan seret widget Ringkasan Kas, Sedekah Subuh, Target Ibadah, atau Brankas Infaq & Zakat ke layar.",
+                "Untuk mengganti tema, skala teks, atau sensor privasi widget, buka 'Pengaturan Terpusat' → 'Tema & Privasi'."
             )
         )
 
@@ -575,7 +600,9 @@ fun TopicWidgetsAndThemeGuideContent(onTryAction: () -> Unit) {
             onClick = onTryAction,
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
         ) {
             Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
@@ -583,3 +610,661 @@ fun TopicWidgetsAndThemeGuideContent(onTryAction: () -> Unit) {
         }
     }
 }
+
+// -------------------------------------------------------------------------------------------------
+// TOPIC 33: RIWAYAT VERSI, CATATAN RILIS LOKAL & STRATEGI SEMVER
+// -------------------------------------------------------------------------------------------------
+@Composable
+fun TopicVersionHistoryGuideContent(onTryAction: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        IslamicDalilCard(
+            source = "Prinsip Itqan & Dokumentasi Amanah (QS. Al-Baqarah: 282)",
+            arabicText = "﴿يَا أَيُّهَا الَّذِينَ آمَنُوا إِذَا تَدَايَنتُم بِدَيْنٍ إِلَىٰ أَجَلٍ مُّسَمًّى فَاكْتُبُوهُ﴾",
+            translation = "Wahai orang-orang yang beriman, apabila kamu bermuamalah secara tertib hingga waktu tertentu, hendaklah kamu menuliskannya dengan benar...",
+            fiqhNote = "Mendokumentasikan setiap pembaruan sistem, aturan hisab zakat, serta histori perubahan versi secara rapi adalah bentuk transparansi (tabayyun) dan profesionalisme (itqan)."
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Versi Aktif: v${BuildConfig.VERSION_NAME} (Kode ${BuildConfig.VERSION_CODE})", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("• Semantic Versioning (MAJOR.MINOR.PATCH): Kenaikan versi ditentukan otomatis berdasarkan pesan Git Conventional Commits (`feat!:` / `BREAKING CHANGE` → MAJOR, `feat:` → MINOR, `fix:` → PATCH).", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("• Kode Versi Monotonik (versionCode): Dijamin selalu naik agar pembaruan paket Android (APK/AAB) tetap aman dan kompatibel.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        Text("• Satu Sumber Kebenaran (Single Source of Truth): Catatan rilis lokal pada berkas assets/release_notes.json menyuplai layar Riwayat Versi sekaligus tab Changelog di Pusat Masukan.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        }
+
+        IslamicStepByStepCard(
+            title = "Cara Meninjau Versi & Simulasi SemVer:",
+            steps = listOf(
+                "Buka menu 'Riwayat Versi & SemVer' dari Sidebar atau 'Pengaturan Terpusat'.",
+                "Lihat versi aktif BuildConfig (v${BuildConfig.VERSION_NAME}), sumber versi (${BuildConfig.VERSION_SOURCE}), dan rincian versionCode.",
+                "Uji simulasi aturan SemVer secara langsung dengan memasukkan contoh pesan commit (`feat:`, `fix:`, atau `feat!:`).",
+                "Telusuri garis waktu catatan rilis dari v0.1.0 hingga v${BuildConfig.VERSION_NAME} yang bersumber langsung dari assets/release_notes.json."
+            )
+        )
+
+        IslamicQACard(
+            question = "Bagaimana jika perangkat build tidak memiliki folder .git?",
+            answer = "Sistem gradle secara otomatis menggunakan fallback aman dari manifest `assets/release_notes.json` (baseVersion & baseVersionCode) sehingga BuildConfig.VERSION_NAME dan Changelog selalu konsisten.",
+            reference = "Konvensi Semantic Versioning 2.0.0 & Conventional Commits 1.0.0"
+        )
+
+        Button(
+            onClick = onTryAction,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+        ) {
+            Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Buka Layar Riwayat Versi & SemVer", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// TOPIC 39: PUSTAKA AL-QUR'AN, HADITS SHAHIH, QAWA'ID FIQHIYYAH & MARKA KAJIAN
+// -------------------------------------------------------------------------------------------------
+@Composable
+fun TopicFiqhLibraryAndBookmarksGuideContent(onTryAction: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        IslamicDalilCard(
+            source = "QS. Al-Isra': 9 & Kaidah Al-Umuru bi Maqashidiha",
+            arabicText = "﴿إِنَّ هَٰذَا الْقُرْآنَ يَهْدِي لِلَّتِي هِيَ أَقْوَمُ﴾",
+            translation = "Sesungguhnya Al-Qur'an ini memberikan petunjuk kepada (jalan) yang lebih lurus.",
+            fiqhNote = "Seluruh transaksi, hisab zakat, dan manajemen qardh di Amanah Ledger merujuk langsung kepada dalil Al-Qur'an, Hadits Shahih, dan Qawa'id Fiqhiyyah serta Ijma' Ulama."
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Apa yang Tersedia di Pusat Fiqh & Muamalah?", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Tab Al-Qur'an Terpisah: Ayat lengkap dengan teks Arab RTL, transliterasi, terjemahan penuh, Asbabun Nuzul, tafsir muamalah & sumber takhrij.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Tab Hadits Shahih: 30+ hadits muamalah lengkap sanad, rawi, asbabul wurud, dan syarah aplikasi nyata.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Tab Qawa'id & Ijma': 16 kaidah fiqih muamalah dan ijma' ulama sebagai dasar pertimbangan hukum kontemporer.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("• Marka (Bookmark), Catatan Kajian Pribadi & Rujukan Silang: Tandai dalil favorit, tulis catatan tafsir pribadi, dan buka rujukan silang langsung dari layar Zakat Maal, Haul, serta Qardh.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+
+        IslamicStepByStepCard(
+            title = "Cara Menyimpan Marka & Membuka Rujukan Silang:",
+            steps = listOf(
+                "Buka 'Fiqh & Muamalah' lalu pilih tab Al-Qur'an, Hadits, atau Qawa'id.",
+                "Ketuk ikon Marka (Bookmark) untuk menyimpan dalil atau ikon Catatan untuk menulis ringkasan kajian pribadi.",
+                "Gunakan chip 'Tersimpan' untuk memfilter dalil yang sudah Anda tandai.",
+                "Dari layar Zakat Maal, Haul & Nisab, atau Qardh, ketuk ikon buku di bilah atas untuk memunculkan dalil terkait seketika."
+            )
+        )
+
+        Button(
+            onClick = onTryAction,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+        ) {
+            Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Buka Pusat Fiqh & Al-Qur'an", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// TOPIC 40: NOTIFIKASI HAUL ZAKAT & TUNGGAKAN VAULT HIJRIYAH LATAR BELAKANG
+// -------------------------------------------------------------------------------------------------
+@Composable
+fun TopicHaulAndHijriBackgroundAlertsGuideContent(onTryAction: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        IslamicDalilCard(
+            source = "HR. Ibnu Majah No. 1792 & Prinsip Bersegera Menunaikan Hak",
+            arabicText = "﴿وَسَارِعُوا إِلَىٰ مَغْفِرَةٍ مِنْ رَبِّكُمْ﴾",
+            translation = "Dan bersegeralah kamu kepada ampunan dari Tuhanmu...",
+            fiqhNote = "Penundaan kewajiban zakat setelah genap Haul tanpa uzur syar'i dilarang. Peringatan hitung mundur Haul dan tunggakan bulan Hijriyah menjaga agar amanah tertunaikan tepat waktu."
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Sistem Peringatan Proaktif Latar Belakang", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Banner Hitung Mundur Haul: Menampilkan sisa hari menuju jatuh tempo haul, proyeksi nominal wajib zakat, dan kekurangan cadangan rekening.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Deteksi Tunggakan Bulan Hijriyah: Menemukan alokasi Infaq Vault dari bulan Hijriyah terdahulu (misal Rabiul Akhir saat masuk Rajab) yang belum lunas.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("• Worker Latar Belakang & Kartu Dashboard: WorkManager otomatis mengirim notifikasi momentum Ayyamul Bidh/Ramadan/Dzulhijjah serta tunggakan Hijriyah tanpa membuka aplikasi.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+
+        Button(
+            onClick = onTryAction,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+        ) {
+            Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Atur Jadwal Notifikasi Haul & Hijriyah", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// TOPIC 41: AUDIT TRIAL BALANCE, JADWAL HIJRIYAH RUTIN & PDF KUSTOM
+// -------------------------------------------------------------------------------------------------
+@Composable
+fun TopicReconciliationAndHijriRecurringGuideContent(
+    onOpenMultiWallet: () -> Unit,
+    onOpenRecurring: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        IslamicDalilCard(
+            source = "QS. Al-Baqarah: 282 & Prinsip Akuntansi Berpasangan (Hisab)",
+            arabicText = "﴿ذَٰلِكُمْ أَقْسَطُ عِندَ اللَّهِ وَأَقْوَمُ لِلشَّهَادَةِ﴾",
+            translation = "Yang demikian itu lebih adil di sisi Allah dan lebih menguatkan persaksian...",
+            fiqhNote = "Audit kesetimbangan Debit = Kredit memastikan tidak ada selisih tak tercatat, sedangkan jadwal rutin berbasis bulan Hijriyah membantu konsistensi infaq bulanan."
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Keandalan Pembukuan & Otomasi Hijriyah", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Audit Trial Balance & Rekonsiliasi Dompet: Ketuk ikon ceklis faktual di layar Multi-Kantong untuk memeriksa total Debit vs Kredit dan anomali saldo negatif.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Jadwal Rutin Berbasis Bulan Hijriyah: Aktifkan sakelar 'Ikuti Bulan Hijriyah' saat membuat jadwal rutin agar eksekusi jatuh pada tanggal 1–29 Hijriyah.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("• Sakelar Kustom PDF & Pengingat Cadangan: Pilih bagian PDF (kutipan Qur'an/Hadits, rekap Hijriyah, komoditas, trial balance) dan pantau usia cadangan JSON lokal.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = onOpenMultiWallet,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Audit Dompet", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            Button(
+                onClick = onOpenRecurring,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Jadwal Hijriyah", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// TOPIC 42: OCR STRUK OTOMATIS, IMPOR CSV BANK & SPLIT POS PENGELUARAN
+// -------------------------------------------------------------------------------------------------
+@Composable
+fun TopicOcrCsvSplitGuideContent(onTryAction: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        IslamicDalilCard(
+            source = "QS. Al-Baqarah: 282 & Kaidah Ketelitian Pencatatan",
+            arabicText = "﴿وَلَا تَسْأَمُوا أَن تَكْتُبُوهُ صَغِيرًا أَوْ كَبِيرًا إِلَىٰ أَجَلِهِ﴾",
+            translation = "Dan janganlah kamu bosan menuliskannya, baik kecil maupun besar sampai batas waktu pembayarannya.",
+            fiqhNote = "Memanfaatkan pemindai OCR struk, impor mutasi bank CSV, dan pemecahan pos (Split Expense) memastikan setiap rupiah terekam rapi tanpa beban ketik manual."
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("3 Percepatan Pencatatan Transaksi Harian", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Scan Struk via Photo Picker + ML Kit: Pilih foto struk belanja; teks nominal, tanggal, dan nama toko langsung diekstrak on-device ke formulir transaksi.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Impor Mutasi Rekening CSV: Unggah berkas mutasi bank (.csv) via SAF, tinjau pratinjau baris, sesuaikan kategori, lalu impor sekaligus menjadi jurnal berimbang.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("• Split Pos Pengeluaran: Pecah satu bukti pembayaran menjadi beberapa pos pengeluaran (misal Belanja Pangan + Kebutuhan Rumah) secara akurat.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+
+        Button(
+            onClick = onTryAction,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+        ) {
+            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Coba Catat / Scan Struk / Impor CSV", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// TOPIC 43: MULTI-MATA UANG, DIFF RESTORE, AUTO BACKUP & KAS KELUARGA
+// -------------------------------------------------------------------------------------------------
+@Composable
+fun TopicMultiCurrencyAndFamilySyncGuideContent(
+    onOpenMultiWallet: () -> Unit,
+    onOpenBackupRestore: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        IslamicDalilCard(
+            source = "QS. Al-Ma'idah: 2 & Prinsip Amanah Kebersamaan",
+            arabicText = "﴿وَتَعَاوَنُوا عَلَى الْبِرِّ وَالتَّقْوَىٰ﴾",
+            translation = "Dan tolong-menolonglah kamu dalam (mengerjakan) kebajikan dan takwa...",
+            fiqhNote = "Transparansi kas keluarga, konversi valas terukur ke Rupiah, serta pratinjau perubahan sebelum restore menjaga keselamatan data finansial lintas perangkat."
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Valas Terukur, Pratinjau Diff & Kolaborasi Keluarga", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Multi-Mata Uang per Dompet: Tetapkan mata uang USD, SAR, MYR, SGD, EUR, GBP, JPY, atau AUD beserta kurs konversi IDR manual yang selalu terlihat pada total likuiditas.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Visual Diff Sebelum Restore & Auto Cloud Backup: Lihat ringkasan entri baru, diperbarui, atau dihapus sebelum menimpa ledger lokal, serta aktifkan auto backup cloud terdebounce 4 detik.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("• Kas Keluarga Bersama: Buat grup keluarga atau gabung dengan kode undangan aman di tab Kas Keluarga untuk berbagi catatan pemasukan/pengeluaran rumah tangga.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = onOpenMultiWallet,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Dompet Valas", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            Button(
+                onClick = onOpenBackupRestore,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Sync & Keluarga", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// TOPIC 44: PUSAT KEWAJIBAN IBADAH, ANALITIK MOM HIJRIYAH & KUIS FIQIH
+// -------------------------------------------------------------------------------------------------
+@Composable
+fun TopicIbadahMomAnalyticsQuizGuideContent(
+    onOpenIbadahObligations: () -> Unit,
+    onOpenAnalytics: () -> Unit,
+    onOpenIslamicGrounding: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        IslamicDalilCard(
+            source = "QS. Al-Baqarah: 184 & QS. Al-Ma'idah: 89",
+            arabicText = "﴿وَعَلَى الَّذِينَ يُطِيقُونَهُ فِدْيَةٌ طَعَامُ مِسْكِينٍ﴾",
+            translation = "Dan wajib bagi orang-orang yang berat menjalankannya (jika mereka tidak berpuasa) membayar fidyah, (yaitu): memberi makan seorang miskin.",
+            fiqhNote = "Selain zakat, tanggungan ibadah seperti Fidyah, Kafarat, Wakaf Produktif, dan Qurban memerlukan hisab tertib sekaligus penguasaan dalil fiqih muamalah."
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Ibadah Terhitung, Tren Hijriyah & Kuis Penguasaan", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Pusat Kewajiban Ibadah: Hitung Fidyah harian, Kafarat (10/60 miskin), proyeksi manfaat Wakaf Produktif, serta patungan Qurban 1/7 Sapi lalu catat langsung ke jurnal.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Perbandingan Bulan Hijriyah (MoM): Pantau pertumbuhan persentase pemasukan, belanja, dan infaq antarbulan Qamariyah di layar Analisis & Israf.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("• Kartu Hafalan & Kuis Fiqih: Pelajari ulang intisari Al-Qur'an, Hadits, dan Qawa'id lewat Flashcards atau uji pemahaman Anda pada Kuis 15+ soal.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Button(
+                onClick = onOpenIbadahObligations,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Hub Ibadah", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Button(
+                onClick = onOpenAnalytics,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("MoM Hijriyah", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onOpenIslamicGrounding,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Kuis Fiqih", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun TopicV213ReportsBookmarksFamilyGuideContent(
+    onOpenExportReport: () -> Unit,
+    onOpenIslamicGrounding: () -> Unit,
+    onOpenBackupRestore: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Rilis v2.13.0 menyatukan pelaporan PDF/CSV terbaru, pustaka kajian 9 tab dengan Penanda Terpadu & progres kuis, serta kendali anggaran dan peran anggota pada Kas Keluarga.",
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Sorotan Alur Kerja v2.13.0", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("• PDF & CSV Valas, Ibadah & Hijriyah: Aktifkan sakelar Kewajiban Ibadah (Fidyah, Kafarat, Wakaf, Qurban) dan Dompet Valas pada Ekspor Laporan PDF. Seluruh ekspor CSV kini otomatis menyertakan Tanggal Hijriah, kurs valas editable, dan ekuivalen IDR.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• 9 Tab Fiqh, Bookmark Terpadu & Progres Kuis: Gunakan ikon Bookmark ber-badge di kanan atas layar Fiqh & Muamalah untuk mengelola penanda & catatan belajar lintas Al-Qur'an, Hadits, Qawa'id, dan Glosarium. Di Tab Kuis Fiqih, pantau streak harian, skor terbaik, dan penguasaan kategori dalil.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("• Kas Keluarga: Anggaran & Peran Anggota: Pengurus utama keluarga kini dapat menetapkan batas pengeluaran bulanan bersama, melihat kontribusi per anggota, dan membatasi anggota tertentu ke mode Hanya Baca yang diamankan langsung oleh aturan Cloud Firestore.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Button(
+                onClick = onOpenExportReport,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Ekspor", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Button(
+                onClick = onOpenIslamicGrounding,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Fiqh 9 Tab", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onOpenBackupRestore,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Keluarga", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun TopicV214VoiceMarketFamilyWidgetsGuideContent(
+    onOpenAddTransaction: () -> Unit,
+    onOpenIslamicGrounding: () -> Unit,
+    onOpenBackupRestore: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Rilis v2.14.0 menghadirkan pencatatan suara & template cepat, sinkronisasi emas/valas opsional, target & persetujuan Kas Keluarga, review soal salah & kartu dalil, serta dua widget layar utama baru.",
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Sorotan Alur Kerja v2.14.0", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Voice Quick-Log & Template Favorit: Di layar Tambah Transaksi, tekan tombol Suara/Teks untuk mengucapkan atau mengetik kalimat alami (mis. \"Beli makan siang 35 ribu\"). Simpan transaksi rutin sebagai chip template favorit.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Sinkron Online Emas & Valas: Perbarui harga emas dan kurs mata uang asing langsung dari tombol Sinkron Online. Seluruh nilai tetap bisa diedit manual saat offline.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Kas Keluarga: Target & Persetujuan: Pengurus utama dapat menetapkan ambang nominal persetujuan pengeluaran, meninjau antrean Setuju/Tolak, mengelola Target Tabungan Bersama, serta mencabut akses anggota.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("• Ulang Soal Salah, Kartu Dalil & 2 Widget Baru: Latih ulang soal kuis yang pernah salah, bagikan kartu dalil emerald/emas dari Flashcard atau Bookmark, dan pasang widget Hitung Mundur Haul serta Anggaran Kas Keluarga di beranda ponsel.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Button(
+                onClick = onOpenAddTransaction,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Catat Cepat", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Button(
+                onClick = onOpenIslamicGrounding,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Kuis & Dalil", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onOpenBackupRestore,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Keluarga", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun TopicV215SearchAdaptiveFamilyWorkerFatwaGuideContent(
+    onOpenDashboard: () -> Unit,
+    onOpenBackupRestore: () -> Unit,
+    onOpenIslamicGrounding: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Rilis v2.15.0 menambahkan Pencarian Global & aksi geser jurnal, tata letak adaptif tablet/foldable, ekspor PDF/CSV & kartu QR Kas Keluarga, sinkronisasi harian latar belakang, riwayat Fatwa AI offline, serta pembaca suara TTS Bahasa Indonesia.",
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Sorotan Alur Kerja v2.15.0", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Pencarian Global & Swipe Jurnal: Ketuk ikon kaca pembesar di Beranda untuk mencari transaksi, target, qardh, dan dalil. Geser baris jurnal ke kanan untuk Edit atau ke kiri untuk Hapus.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Tata Letak Adaptif Tablet & Foldable: Saat jendela melebar (≥840dp), navigasi bawah otomatis berubah menjadi NavigationRail di sisi kiri dengan lebar konten terpusat.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Ekspor PDF/CSV & Kartu QR Kas Keluarga: Unduh laporan keluarga lengkap (anggaran, target bersama, kontribusi, persetujuan) dan bagikan kartu undangan QR PNG 900×1120.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("• Sinkron Harian, Riwayat Fatwa AI & TTS: Aktifkan sinkron emas harian otomatis di layar Harga Emas & Nisab, simpan jawaban Fatwa AI untuk dibaca offline, dan dengarkan Flashcard atau Fatwa dengan tombol suara Bahasa Indonesia.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Button(
+                onClick = onOpenDashboard,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Beranda", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Button(
+                onClick = onOpenBackupRestore,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Keluarga", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onOpenIslamicGrounding,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Fatwa & TTS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun TopicV216QrTwoPaneTtsSimulatorSyncGuideContent(
+    onOpenAnalytics: () -> Unit,
+    onOpenBackupRestore: () -> Unit,
+    onOpenIslamicGrounding: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Rilis v2.16.0 mempermudah bergabung ke Kas Keluarga lewat pemindaian QR, menambah filter & Undo jurnal Beranda, menghadirkan tata letak tablet two-pane pada Zakat/Fiqh, suara TTS Al-Qur'an & Hadits, simulator skenario What-If, serta sakelar sinkron valas harian.",
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Sorotan Fitur v2.16.0", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Scan Kamera & Pilih Gambar QR Keluarga: Di tab Kas Keluarga (Cadangan & Sync), gunakan tombol Kamera atau Galeri untuk membaca kartu QR undangan tanpa mengetik manual.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Filter Jurnal & Snackbar Undo: Saring log Beranda berdasarkan jenis (Masuk/Keluar/Infaq) dan waktu (Hari Ini/7/30 Hari). Jika terhapus, ketuk 'Urungkan' di Snackbar untuk memulihkan seketika.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("• Tablet Two-Pane & TTS Al-Qur'an/Hadits: Layar lebar ≥840dp menampilkan panel tab vertikal di Zakat Hub & Fiqh, serta ikon speaker di tiap kartu ayat & hadits.", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("• Simulator What-If & Sinkron Valas Harian: Uji efek tabungan ekstra, hemat belanja, dan harga emas di Analitik, lalu atur sinkron valas & alert persetujuan harian di Pengaturan Notifikasi / Multi-Dompet.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Button(
+                onClick = onOpenAnalytics,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Simulator", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Button(
+                onClick = onOpenBackupRestore,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Scan QR", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onOpenIslamicGrounding,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("TTS Dalil", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+

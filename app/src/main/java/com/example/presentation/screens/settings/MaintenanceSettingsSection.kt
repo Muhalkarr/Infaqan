@@ -24,10 +24,10 @@ import com.example.ui.theme.CyberNeonGreen
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.HelpOutline
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Terminal
@@ -63,10 +63,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.state.AmanahLedgerUiState
+import com.example.core.util.AmanahFormatters
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @Composable
 fun MaintenanceSettingsSection(
@@ -81,7 +80,8 @@ fun MaintenanceSettingsSection(
     onRequestResetConfirmation: () -> Unit,
     onLoadDummyData: () -> Unit,
     onSetShakeFeedbackEnabled: ((Boolean) -> Unit)? = null,
-    onOpenFeedbackSheet: ((Int) -> Unit)? = null
+    onOpenFeedbackSheet: ((Int) -> Unit)? = null,
+    onNavigateToVersionHistory: () -> Unit = {}
 ) {
     
     val isTactical = state.themeMode.isTactical
@@ -105,7 +105,7 @@ fun MaintenanceSettingsSection(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        "Versi: 2.5 (Stable Release)\nArsitektur: 100% Offline & Syariah-Compliant",
+                        "Versi: v${com.example.BuildConfig.VERSION_NAME} (Kode ${com.example.BuildConfig.VERSION_CODE})\nArsitektur: Offline-First & Syariah-Compliant",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -190,8 +190,8 @@ fun MaintenanceSettingsSection(
     }
 
     SettingsSectionCard(
-        title = "Masukan & Log Pembaruan (Changelog)",
-        subtitle = "Saran pengembangan, laporan kendala, dan riwayat pembaruan aplikasi v0-v2.6",
+        title = "Versi, Masukan & Catatan Rilis",
+        subtitle = "Versi aktif v${com.example.BuildConfig.VERSION_NAME} (#${com.example.BuildConfig.VERSION_CODE}), saran pengembangan, dan riwayat rilis lokal",
         icon = Icons.Default.Feedback
     ) {
         SettingsSwitchRow(
@@ -205,14 +205,36 @@ fun MaintenanceSettingsSection(
         Spacer(modifier = Modifier.height(8.dp))
 
         Button(
+            onClick = onNavigateToVersionHistory,
+            shape = btnShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_version_history_button"),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary
+            )
+        ) {
+            Icon(imageVector = Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                "Riwayat Versi & Catatan Rilis (v${com.example.BuildConfig.VERSION_NAME})",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        OutlinedButton(
             onClick = { onOpenFeedbackSheet?.invoke(0) },
             shape = btnShape,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("settings_open_feedback_button"),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
+            border = if (isTactical) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null,
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.primary
             )
         ) {
             Icon(imageVector = Icons.Default.Feedback, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -226,7 +248,7 @@ fun MaintenanceSettingsSection(
     SettingsSectionCard(
         title = "Fiqh Edukasi & Pemeliharaan Data",
         subtitle = "Panduan interaktif pengguna dan pencadangan data kas",
-        icon = Icons.Default.MenuBook
+        icon = Icons.AutoMirrored.Filled.MenuBook
     ) {
         SettingsSwitchRow(
             title = "Tampilkan Hadits & Hikmah Harian di Beranda",
@@ -261,7 +283,7 @@ fun MaintenanceSettingsSection(
                 )
             }
             Icon(
-                imageVector = Icons.Default.HelpOutline,
+                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                 contentDescription = "Buka Panduan",
                 tint = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.size(20.dp)
@@ -481,10 +503,10 @@ fun EditInitialDateDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val sdf = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
-                    val todayStr = sdf.format(Date())
-                    val startOfMonthStr = "01/" + SimpleDateFormat("MM/yyyy", Locale.getDefault()).format(Date())
-                    val startOfYearStr = "01/01/" + SimpleDateFormat("yyyy", Locale.getDefault()).format(Date())
+                    val now = Date()
+                    val todayStr = AmanahFormatters.formatDateSlash(now)
+                    val startOfMonthStr = "01/" + AmanahFormatters.formatMonthYearNumeric(now)
+                    val startOfYearStr = "01/01/" + AmanahFormatters.formatYear(now)
 
                     listOf("Hari Ini" to todayStr, "Awal Bulan" to startOfMonthStr, "Awal Tahun" to startOfYearStr).forEach { (label, dateVal) ->
                         Surface(

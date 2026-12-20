@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.EventRepeat
@@ -46,7 +47,6 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material.icons.filled.WbSunny
@@ -74,7 +74,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,7 +103,7 @@ import com.example.ui.theme.TacticalSubScreenHeader
 import com.example.ui.theme.isTactical
 import com.example.ui.theme.rememberAppCardShape
 import com.example.ui.theme.rememberAppShape
-import java.text.NumberFormat
+import com.example.core.util.AmanahFormatters
 import java.util.Locale
 
 private enum class NotificationTimeTarget {
@@ -121,13 +121,13 @@ fun NotificationSettingsScreen(
     onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val config = state.notificationConfig
     val context = LocalContext.current
     val isTactical = state.themeMode.isTactical
     val cardShape = rememberAppCardShape(16)
     val pillShape = rememberAppShape(10)
-    val nf = remember { NumberFormat.getIntegerInstance(Locale("id", "ID")) }
+    val nf = AmanahFormatters.integerFormat()
 
     fun checkNotificationPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -504,7 +504,7 @@ fun NotificationSettingsScreen(
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("notif_test_daily_infaq_btn")
                             ) {
-                                Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Uji", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
@@ -668,7 +668,7 @@ fun NotificationSettingsScreen(
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("notif_test_debt_btn")
                             ) {
-                                Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Uji", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
@@ -902,7 +902,7 @@ fun NotificationSettingsScreen(
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("notif_test_zakat_btn")
                             ) {
-                                Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Uji", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
@@ -1059,6 +1059,70 @@ fun NotificationSettingsScreen(
                         rules = state.rules,
                         onUpdateConfig = { viewModel.updateInfaqVaultReminderConfig(it) },
                         onSendTestNotification = { triggerCategoryTest(NotificationCategoryType.INFAQ_VAULT) }
+                    )
+                }
+            }
+
+            // 6. SINKRON PASAR HARIAN & PERINGATAN PERSETUJUAN KAS KELUARGA
+            var marketWorkerCfg by remember {
+                mutableStateOf(com.example.core.worker.MarketAndApprovalSyncWorker.loadConfig(context))
+            }
+            Card(
+                shape = cardShape,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = if (isTactical) BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("notif_market_family_sync_card")
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Sinkron Latar Belakang & Kas Keluarga",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Otomatisasi harian hemat baterai (WorkManager) untuk harga pasar dan persetujuan keluarga.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    NotificationSwitchRow(
+                        title = "Sinkron Harga Emas Harian (XAU/IDR)",
+                        subtitle = "Perbarui acuan Nisab 85g emas otomatis saat online",
+                        checked = marketWorkerCfg.autoSyncGoldDaily,
+                        testTag = "toggle_notif_auto_gold_sync",
+                        onCheckedChange = { enabled ->
+                            marketWorkerCfg = com.example.core.worker.MarketAndApprovalSyncWorker.updateConfig(
+                                context = context,
+                                autoSyncGoldDaily = enabled
+                            )
+                        }
+                    )
+                    NotificationSwitchRow(
+                        title = "Sinkron Kurs Valas Dompet Harian",
+                        subtitle = "Perbarui nilai tukar dompet USD/SAR/MYR/SGD ke IDR otomatis",
+                        checked = marketWorkerCfg.autoSyncFxDaily,
+                        testTag = "toggle_notif_auto_fx_sync",
+                        onCheckedChange = { enabled ->
+                            marketWorkerCfg = com.example.core.worker.MarketAndApprovalSyncWorker.updateConfig(
+                                context = context,
+                                autoSyncFxDaily = enabled
+                            )
+                        }
+                    )
+                    NotificationSwitchRow(
+                        title = "Peringatan Persetujuan Kas Keluarga",
+                        subtitle = "Beritahu jika ada pengeluaran keluarga menunggu persetujuan",
+                        checked = marketWorkerCfg.notifyPendingApprovals,
+                        testTag = "toggle_notif_family_approvals",
+                        onCheckedChange = { enabled ->
+                            marketWorkerCfg = com.example.core.worker.MarketAndApprovalSyncWorker.updateConfig(
+                                context = context,
+                                notifyPendingApprovals = enabled
+                            )
+                        }
                     )
                 }
             }

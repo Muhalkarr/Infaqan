@@ -1,10 +1,15 @@
 package com.example.navigation
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -28,6 +33,7 @@ import com.example.presentation.screens.ExportReportScreen
 import com.example.presentation.screens.FaraidhScreen
 import com.example.presentation.screens.HaulNisabScreen
 import com.example.presentation.screens.IbadahGoalsScreen
+import com.example.presentation.screens.IbadahObligationsScreen
 import com.example.presentation.screens.InfaqRulesScreen
 import com.example.presentation.screens.InteractiveGuideScreen
 import com.example.presentation.screens.IslamicKnowledgeGroundingScreen
@@ -45,7 +51,9 @@ import com.example.presentation.screens.GoldNisabTrackerScreen
 import com.example.presentation.screens.ShariahComplianceAuditScreen
 import com.example.presentation.screens.ShariahRulesCustomizationScreen
 import com.example.presentation.screens.VaultDistributionHistoryScreen
+import com.example.presentation.screens.VersionHistoryScreen
 import com.example.presentation.screens.ZakatHubScreen
+import com.example.presentation.screens.ZakatMaalAccountScreen
 import com.example.presentation.screens.ZakatReportScreen
 
 object AmanahRoutes {
@@ -71,6 +79,7 @@ object AmanahRoutes {
     const val SEDEKAH_SUBUH = "sedekah_subuh"
     const val SECURITY_SETTINGS = "security_settings"
     const val NOTIFICATION_SETTINGS = "notification_settings"
+    const val VERSION_HISTORY = "version_history"
     const val RECURRING_TRANSACTIONS = "recurring_transactions"
     const val BUDGET_ALLOCATION = "budget_allocation"
     const val APP_LOCK = "app_lock"
@@ -83,7 +92,30 @@ object AmanahRoutes {
     const val BUSINESS_ZAKAT = "business_zakat"
     const val SHARIAH_AUDIT = "shariah_audit"
     const val DUAL_CALENDAR = "dual_calendar"
+    const val ZAKAT_MAAL_ACCOUNT = "zakat_maal_account"
+    const val IBADAH_OBLIGATIONS = "ibadah_obligations"
 }
+
+val MAIN_TAB_ROUTES: List<String> = listOf(
+    AmanahRoutes.DASHBOARD,
+    AmanahRoutes.LEDGER,
+    AmanahRoutes.MULTI_WALLET,
+    AmanahRoutes.CENTRAL_SETTINGS
+)
+
+/**
+ * Menentukan arah geser horizontal saat berpindah antar tab navigasi utama.
+ * Mengembalikan +1 (ke kanan/maju), -1 (ke kiri/mundur), atau 0 (bukan transisi antar tab).
+ */
+fun tabTransitionDirection(initialRoute: String?, targetRoute: String?): Int {
+    if (initialRoute == null || targetRoute == null || initialRoute == targetRoute) return 0
+    val initialIndex = MAIN_TAB_ROUTES.indexOf(initialRoute)
+    val targetIndex = MAIN_TAB_ROUTES.indexOf(targetRoute)
+    if (initialIndex == -1 || targetIndex == -1) return 0
+    return if (targetIndex > initialIndex) 1 else -1
+}
+
+private val SmoothTabEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
 fun AmanahNavHost(
@@ -117,28 +149,80 @@ fun AmanahNavHost(
         startDestination = AmanahRoutes.DASHBOARD,
         modifier = modifier.fillMaxSize(),
         enterTransition = {
-            slideIntoContainer(
-                AnimatedContentTransitionScope.SlideDirection.Start,
-                animationSpec = tween(280, easing = FastOutSlowInEasing)
-            ) + fadeIn(animationSpec = tween(280))
+            val tabDir = tabTransitionDirection(initialState.destination.route, targetState.destination.route)
+            if (tabDir != 0) {
+                slideInHorizontally(
+                    animationSpec = tween(320, easing = SmoothTabEasing),
+                    initialOffsetX = { fullWidth -> (fullWidth * 0.18f).toInt() * tabDir }
+                ) + fadeIn(
+                    animationSpec = tween(280, easing = SmoothTabEasing)
+                ) + scaleIn(
+                    initialScale = 0.97f,
+                    animationSpec = tween(320, easing = SmoothTabEasing)
+                )
+            } else {
+                slideIntoContainer(
+                    AnimatedContentTransitionScope.SlideDirection.Start,
+                    animationSpec = tween(300, easing = SmoothTabEasing)
+                ) + fadeIn(animationSpec = tween(260, easing = SmoothTabEasing))
+            }
         },
         exitTransition = {
-            slideOutOfContainer(
-                AnimatedContentTransitionScope.SlideDirection.Start,
-                animationSpec = tween(280, easing = FastOutSlowInEasing)
-            ) + fadeOut(animationSpec = tween(200))
+            val tabDir = tabTransitionDirection(initialState.destination.route, targetState.destination.route)
+            if (tabDir != 0) {
+                slideOutHorizontally(
+                    animationSpec = tween(280, easing = SmoothTabEasing),
+                    targetOffsetX = { fullWidth -> -(fullWidth * 0.12f).toInt() * tabDir }
+                ) + fadeOut(
+                    animationSpec = tween(200, easing = SmoothTabEasing)
+                ) + scaleOut(
+                    targetScale = 0.985f,
+                    animationSpec = tween(280, easing = SmoothTabEasing)
+                )
+            } else {
+                slideOutOfContainer(
+                    AnimatedContentTransitionScope.SlideDirection.Start,
+                    animationSpec = tween(280, easing = SmoothTabEasing)
+                ) + fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing))
+            }
         },
         popEnterTransition = {
-            slideIntoContainer(
-                AnimatedContentTransitionScope.SlideDirection.End,
-                animationSpec = tween(280, easing = FastOutSlowInEasing)
-            ) + fadeIn(animationSpec = tween(280))
+            val tabDir = tabTransitionDirection(initialState.destination.route, targetState.destination.route)
+            if (tabDir != 0) {
+                slideInHorizontally(
+                    animationSpec = tween(320, easing = SmoothTabEasing),
+                    initialOffsetX = { fullWidth -> (fullWidth * 0.18f).toInt() * tabDir }
+                ) + fadeIn(
+                    animationSpec = tween(280, easing = SmoothTabEasing)
+                ) + scaleIn(
+                    initialScale = 0.97f,
+                    animationSpec = tween(320, easing = SmoothTabEasing)
+                )
+            } else {
+                slideIntoContainer(
+                    AnimatedContentTransitionScope.SlideDirection.End,
+                    animationSpec = tween(300, easing = SmoothTabEasing)
+                ) + fadeIn(animationSpec = tween(260, easing = SmoothTabEasing))
+            }
         },
         popExitTransition = {
-            slideOutOfContainer(
-                AnimatedContentTransitionScope.SlideDirection.End,
-                animationSpec = tween(280, easing = FastOutSlowInEasing)
-            ) + fadeOut(animationSpec = tween(200))
+            val tabDir = tabTransitionDirection(initialState.destination.route, targetState.destination.route)
+            if (tabDir != 0) {
+                slideOutHorizontally(
+                    animationSpec = tween(280, easing = SmoothTabEasing),
+                    targetOffsetX = { fullWidth -> -(fullWidth * 0.12f).toInt() * tabDir }
+                ) + fadeOut(
+                    animationSpec = tween(200, easing = SmoothTabEasing)
+                ) + scaleOut(
+                    targetScale = 0.985f,
+                    animationSpec = tween(280, easing = SmoothTabEasing)
+                )
+            } else {
+                slideOutOfContainer(
+                    AnimatedContentTransitionScope.SlideDirection.End,
+                    animationSpec = tween(280, easing = SmoothTabEasing)
+                ) + fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing))
+            }
         }
     ) {
         // 1. Dashboard (Main Hub)
@@ -271,7 +355,9 @@ fun AmanahNavHost(
                 viewModel = viewModel,
                 onNavigateBack = handleSmartBack,
                 onOpenDrawer = onOpenDrawer,
-                onNavigateToZakatReport = { navController.navigate(AmanahRoutes.ZAKAT_REPORT) }
+                onNavigateToZakatReport = { navController.navigate(AmanahRoutes.ZAKAT_REPORT) },
+                onNavigateToZakatMaalAccount = { navController.navigate(AmanahRoutes.ZAKAT_MAAL_ACCOUNT) },
+                onNavigateToNotificationSettings = { navController.navigate(AmanahRoutes.NOTIFICATION_SETTINGS) }
             )
         }
 
@@ -329,7 +415,9 @@ fun AmanahNavHost(
                 viewModel = viewModel,
                 onNavigateBack = handleSmartBack,
                 onOpenDrawer = onOpenDrawer,
-                onNavigateToZakatReport = { navController.navigate(AmanahRoutes.ZAKAT_REPORT) }
+                onNavigateToZakatReport = { navController.navigate(AmanahRoutes.ZAKAT_REPORT) },
+                onNavigateToZakatMaalAccount = { navController.navigate(AmanahRoutes.ZAKAT_MAAL_ACCOUNT) },
+                onNavigateToNotificationSettings = { navController.navigate(AmanahRoutes.NOTIFICATION_SETTINGS) }
             )
         }
 
@@ -356,7 +444,8 @@ fun AmanahNavHost(
             QardhScreen(
                 viewModel = viewModel,
                 onBackClick = handleSmartBack,
-                onOpenDrawer = onOpenDrawer
+                onOpenDrawer = onOpenDrawer,
+                onNavigateToIslamicGrounding = { navController.navigate(AmanahRoutes.ISLAMIC_GROUNDING) }
             )
         }
 
@@ -395,7 +484,10 @@ fun AmanahNavHost(
                 viewModel = viewModel,
                 onNavigateBack = handleSmartBack,
                 onOpenDrawer = onOpenDrawer,
-                onNavigateToZakatReport = { navController.navigate(AmanahRoutes.ZAKAT_REPORT) }
+                onNavigateToZakatReport = { navController.navigate(AmanahRoutes.ZAKAT_REPORT) },
+                onNavigateToZakatMaalAccount = { navController.navigate(AmanahRoutes.ZAKAT_MAAL_ACCOUNT) },
+                onNavigateToNotificationSettings = { navController.navigate(AmanahRoutes.NOTIFICATION_SETTINGS) },
+                onNavigateToIslamicGrounding = { navController.navigate(AmanahRoutes.ISLAMIC_GROUNDING) }
             )
         }
 
@@ -447,6 +539,15 @@ fun AmanahNavHost(
         // 18B. Push Notification Customization Center
         composable(AmanahRoutes.NOTIFICATION_SETTINGS) {
             NotificationSettingsScreen(
+                viewModel = viewModel,
+                onNavigateBack = handleSmartBack,
+                onOpenDrawer = onOpenDrawer
+            )
+        }
+
+        // 18C. Riwayat Versi & Strategi SemVer
+        composable(AmanahRoutes.VERSION_HISTORY) {
+            VersionHistoryScreen(
                 viewModel = viewModel,
                 onNavigateBack = handleSmartBack,
                 onOpenDrawer = onOpenDrawer
@@ -519,6 +620,11 @@ fun AmanahNavHost(
                 onNavigateToShariahAudit = { navController.navigate(AmanahRoutes.SHARIAH_AUDIT) },
                 onNavigateToShariahRules = { navController.navigate(AmanahRoutes.SHARIAH_RULES_CUSTOMIZATION) },
                 onNavigateToReceiptArchive = { navController.navigate(AmanahRoutes.RECEIPT_ARCHIVE) },
+                onNavigateToBackupRestore = { navController.navigate(AmanahRoutes.BACKUP_RESTORE) },
+                onNavigateToNotificationSettings = { navController.navigate(AmanahRoutes.NOTIFICATION_SETTINGS) },
+                onNavigateToVersionHistory = { navController.navigate(AmanahRoutes.VERSION_HISTORY) },
+                onNavigateToSecuritySettings = { navController.navigate(AmanahRoutes.SECURITY_SETTINGS) },
+                onNavigateToIbadahObligations = { navController.navigate(AmanahRoutes.IBADAH_OBLIGATIONS) },
                 onOpenDrawer = onOpenDrawer
             )
         }
@@ -541,6 +647,8 @@ fun AmanahNavHost(
                 onNavigateToDebugTerminal = { navController.navigate(AmanahRoutes.DEBUG_TERMINAL) },
                 onNavigateToShariahRules = { navController.navigate(AmanahRoutes.SHARIAH_RULES_CUSTOMIZATION) },
                 onNavigateToNotificationSettings = { navController.navigate(AmanahRoutes.NOTIFICATION_SETTINGS) },
+                onNavigateToVersionHistory = { navController.navigate(AmanahRoutes.VERSION_HISTORY) },
+                onNavigateToZakatMaalAccount = { navController.navigate(AmanahRoutes.ZAKAT_MAAL_ACCOUNT) },
                 onOpenDrawer = onOpenDrawer
             )
         }
@@ -628,6 +736,29 @@ fun AmanahNavHost(
                 onNavigateToAddTransactionWithDate = { _ ->
                     navController.navigate(AmanahRoutes.ADD_TRANSACTION)
                 }
+            )
+        }
+
+        // 31. Modul Nisab Otomatis & Rekening Khusus Zakat Wajib / Maal
+        composable(AmanahRoutes.ZAKAT_MAAL_ACCOUNT) {
+            ZakatMaalAccountScreen(
+                viewModel = viewModel,
+                onNavigateBack = handleSmartBack,
+                onOpenDrawer = onOpenDrawer,
+                onNavigateToHaulNisab = { navController.navigate(AmanahRoutes.HAUL_NISAB) },
+                onNavigateToZakatReport = { navController.navigate(AmanahRoutes.ZAKAT_REPORT) },
+                onNavigateToNotificationSettings = { navController.navigate(AmanahRoutes.NOTIFICATION_SETTINGS) },
+                onNavigateToIslamicGrounding = { navController.navigate(AmanahRoutes.ISLAMIC_GROUNDING) }
+            )
+        }
+
+        // 32. Pusat Kewajiban Ibadah (Fidyah, Kafarat, Wakaf & Qurban)
+        composable(AmanahRoutes.IBADAH_OBLIGATIONS) {
+            IbadahObligationsScreen(
+                viewModel = viewModel,
+                onNavigateBack = handleSmartBack,
+                onOpenDrawer = onOpenDrawer,
+                onNavigateToVaultHistory = { navController.navigate(AmanahRoutes.VAULT_HISTORY) }
             )
         }
     }

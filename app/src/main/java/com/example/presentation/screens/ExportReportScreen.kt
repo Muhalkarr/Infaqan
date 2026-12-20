@@ -5,7 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import com.example.core.debug.AppDebugLogger
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,12 +32,16 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VolunteerActivism
@@ -44,10 +51,15 @@ import com.example.core.report.DocumentExporter
 import com.example.core.report.FinancialPdfGenerator
 import com.example.core.report.AllInOneMasterPdfGenerator
 import com.example.core.report.AnnualBaznasZakatPdfGenerator
+import com.example.core.report.PdfContentPreset
 import com.example.core.report.PdfDateRange
+import com.example.core.report.PdfDefaultDatePreset
+import com.example.core.report.PdfEditorialConfig
 import com.example.core.report.PdfEditorialStyle
 import com.example.core.report.PdfSectionKey
 import com.example.presentation.components.PdfDateRangeCard
+import com.example.presentation.screens.export.ExportFlexibleCsvJsonCard
+import com.example.presentation.screens.export.ExportQuickPreviewBottomSheet
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.Button
@@ -63,11 +75,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,11 +114,10 @@ import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.HorizontalDivider
+import com.example.core.util.AmanahFormatters
 import java.io.File
-import java.text.NumberFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
 enum class ExportDataType(val title: String, val subtitle: String) {
     JOURNAL_ENTRIES("Riwayat Jurnal", "Baris per baris transaksi (Tanggal, Deskripsi, Tipe, Akun Debit/Kredit, Nominal)"),
@@ -131,10 +145,8 @@ fun ExportReportScreen(
     onNavigateToZakatReport: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val uiState by viewModel.uiState.collectAsState()
-    val rupiahFormat = remember {
-        NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }
-    }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val rupiahFormat = AmanahFormatters.currencyFormat()
 
     val isTactical = uiState.themeMode.isTactical
     val cardShape = if (isTactical) CutCornerShape(8.dp) else RoundedCornerShape(16.dp)
@@ -158,7 +170,19 @@ fun ExportReportScreen(
 
     var editorialPreviewTarget by remember { mutableStateOf<PdfReportTarget?>(null) }
     var editorialPreviewInitialTab by remember { mutableIntStateOf(0) }
-    var selectedPdfDateRange by remember { mutableStateOf(PdfDateRange.allTime()) }
+    var hasSessionDateOverride by remember { mutableStateOf(false) }
+    var showDefaultContentEditor by remember { mutableStateOf(false) }
+    var selectedPdfDateRange by remember {
+        mutableStateOf(
+            uiState.pdfEditorialConfig.defaultDateRangePreset.toPdfDateRange(uiState.selectedHijriOffset)
+        )
+    }
+
+    LaunchedEffect(uiState.pdfEditorialConfig.defaultDateRangePreset, uiState.selectedHijriOffset) {
+        if (!hasSessionDateOverride) {
+            selectedPdfDateRange = uiState.pdfEditorialConfig.defaultDateRangePreset.toPdfDateRange(uiState.selectedHijriOffset)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -273,13 +297,14 @@ fun ExportReportScreen(
                 }
             }
 
-            // 1A. Kostumisasi Redaksi, Gaya Bahasa & Penamaan Konten PDF
+            // 1A. Default Isi Laporan, Gaya Bahasa & Kostumisasi Redaksi PDF
             item {
                 val cfg = uiState.pdfEditorialConfig
+                val activeContentPreset = cfg.detectContentPreset()
                 Card(
                     shape = cardShape,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary)
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -296,7 +321,7 @@ fun ExportReportScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        Icons.Default.EditNote,
+                                        Icons.Default.Tune,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.secondary,
                                         modifier = Modifier.size(22.dp)
@@ -305,14 +330,14 @@ fun ExportReportScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        "Kostumisasi Redaksi & Gaya PDF",
+                                        "Default Isi & Gaya Laporan PDF",
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = tacticalTitleFont,
                                         fontSize = 15.sp,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        "Aktif: ${cfg.stylePreset.title} • ${cfg.activeSectionCount()}/${PdfSectionKey.entries.size} bagian",
+                                        "${cfg.stylePreset.badge} • ${cfg.buildDefaultSummaryText()}",
                                         fontSize = 11.sp,
                                         fontFamily = tacticalMonoFont,
                                         color = MaterialTheme.colorScheme.secondary
@@ -323,12 +348,19 @@ fun ExportReportScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            "Pilih gaya bahasa sederhana/formal untuk laporan kas standar tanpa terbawa gaya tema UI, ubah judul kop, nama berkas, istilah kasab, hingga nama tiap sub-bab beserta pratinjau halaman A4 sebelum mengekspor.",
+                            "Tentukan isi bagian PDF, periode bawaan, batas transaksi, serta gaya bahasa satu kali saja—setiap ekspor PDF berikutnya akan otomatis memakai pengaturan default ini.",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            "Gaya Bahasa Laporan:",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -338,34 +370,550 @@ fun ExportReportScreen(
                                     selected = cfg.stylePreset == preset,
                                     onClick = {
                                         viewModel.applyPdfEditorialPreset(preset)
-                                        Toast.makeText(context, "Gaya redaksi PDF: ${preset.title}", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Gaya default PDF: ${preset.title}", Toast.LENGTH_SHORT).show()
                                     },
                                     label = { Text(preset.badge, fontSize = 11.sp, fontFamily = tacticalMonoFont) },
                                     leadingIcon = if (cfg.stylePreset == preset) {
                                         { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
                                     } else null,
                                     shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
-                                    modifier = Modifier.testTag("export_editorial_preset_${preset.name}")
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("export_editorial_preset_${preset.name}")
                                 )
                             }
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
-                        FilledTonalButton(
-                            onClick = {
-                                editorialPreviewInitialTab = 1
-                                editorialPreviewTarget = PdfReportTarget.ALL_IN_ONE
-                                AppDebugLogger.logUserAction("Ekspor PDF", "Membuka editor kostumisasi redaksi & konten PDF")
-                            },
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Preset Default Isi Laporan:",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                shape = badgeShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                            ) {
+                                Text(
+                                    text = activeContentPreset?.shortLabel ?: "Kustom (${cfg.activeSectionCount()}/13)",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = tacticalMonoFont,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            PdfContentPreset.entries.forEach { contentPreset ->
+                                val isSelected = activeContentPreset == contentPreset
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        val next = cfg.withContentPreset(contentPreset)
+                                        viewModel.updatePdfEditorialConfig(next)
+                                        Toast.makeText(
+                                            context,
+                                            "Default isi PDF: ${contentPreset.title}",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    label = { Text(contentPreset.shortLabel, fontSize = 11.sp, fontFamily = tacticalMonoFont) },
+                                    leadingIcon = if (isSelected) {
+                                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                    } else null,
+                                    shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("export_content_preset_${contentPreset.name}")
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { showDefaultContentEditor = !showDefaultContentEditor },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
-                                .testTag("open_pdf_editorial_customizer_btn"),
+                                .testTag("toggle_pdf_default_content_panel_btn"),
                             shape = buttonShape
                         ) {
-                            Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Ubah Redaksi, Judul Konten & Pratinjau", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(
+                                imageVector = if (showDefaultContentEditor) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (showDefaultContentEditor) "Tutup panel isi default" else "Buka panel isi default",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (showDefaultContentEditor) {
+                                    "Sembunyikan Checklist Bagian & Opsi Default"
+                                } else {
+                                    "Atur Bagian & Opsi Isi Default (${cfg.activeSectionCount()}/${PdfSectionKey.entries.size})"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        AnimatedVisibility(visible = showDefaultContentEditor) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                HorizontalDivider()
+
+                                // Periode Default Bawaan
+                                Text(
+                                    "Periode Default Saat Membuka Ekspor:",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    PdfDefaultDatePreset.entries.forEach { datePreset ->
+                                        val isSelected = cfg.defaultDateRangePreset == datePreset
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = {
+                                                val next = cfg.copy(defaultDateRangePreset = datePreset)
+                                                viewModel.updatePdfEditorialConfig(next, showNotification = false)
+                                                hasSessionDateOverride = false
+                                                selectedPdfDateRange = datePreset.toPdfDateRange(uiState.selectedHijriOffset)
+                                                Toast.makeText(
+                                                    context,
+                                                    "Periode default PDF: ${datePreset.label}",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            },
+                                            label = { Text(datePreset.shortLabel, fontSize = 11.sp, fontFamily = tacticalMonoFont) },
+                                            leadingIcon = if (isSelected) {
+                                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                            } else null,
+                                            shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("default_pdf_date_preset_${datePreset.name}")
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider()
+
+                                // Opsi Detail Tampilan & Buku Besar
+                                Text(
+                                    "Opsi Detail Isi Laporan:",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text("4 Kartu Ringkasan KPI di Atas", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Text("Tampilkan kotak metrik aset, saldo & rasio SLI", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = cfg.includeExecutiveKpis,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updatePdfEditorialConfig(cfg.copy(includeExecutiveKpis = checked), showNotification = false)
+                                        },
+                                        modifier = Modifier.testTag("default_pdf_kpi_switch")
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text("Penanggalan Hijriah di Kop & Jurnal", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Text("Sertakan tanggal Hijriah mendampingi Masehi", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = cfg.includeHijriDate,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updatePdfEditorialConfig(cfg.copy(includeHijriDate = checked), showNotification = false)
+                                        },
+                                        modifier = Modifier.testTag("default_pdf_hijri_switch")
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text("Rincian Akun Debit/Kredit per Transaksi", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Text("Matikan untuk tampilan buku besar yang lebih ringkas", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = cfg.includeJournalDebitCreditDetail,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updatePdfEditorialConfig(
+                                                cfg.copy(includeJournalDebitCreditDetail = checked),
+                                                showNotification = false
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("default_pdf_dc_switch")
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text("Tampilkan Kantong Bersaldo Rp 0", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Text("Matikan untuk menyembunyikan dompet kosong di tabel saldo", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = cfg.includeZeroBalanceWallets,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updatePdfEditorialConfig(
+                                                cfg.copy(includeZeroBalanceWallets = checked),
+                                                showNotification = false
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("default_pdf_zero_wallet_switch")
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text("Kutipan Ayat Al-Qur'an & Hadits", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Text("Tampilkan footer dalil amanah pencatatan di akhir PDF", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = cfg.includeQuranHadithQuotes,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updatePdfEditorialConfig(
+                                                cfg.copy(includeQuranHadithQuotes = checked),
+                                                showNotification = false
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("default_pdf_quotes_switch")
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text("Rekap Isolasi Vault per Bulan Hijriyah", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Text("Sertakan tabel status lunas/sisa tiap bulan Qamariyah", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = cfg.includeHijriVaultBreakdown,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updatePdfEditorialConfig(
+                                                cfg.copy(includeHijriVaultBreakdown = checked),
+                                                showNotification = false
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("default_pdf_hijri_vault_switch")
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text("Riwayat Multi-Entri Zakat Komoditas", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Text("Pertanian, Peternakan, Tambang, Perak & Properti", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = cfg.includeCommodityAuditHistory,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updatePdfEditorialConfig(
+                                                cfg.copy(includeCommodityAuditHistory = checked),
+                                                showNotification = false
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("default_pdf_commodity_history_switch")
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text("Audit Trial Balance & Rekonsiliasi", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Text("Verifikasi kesetimbangan Debit == Kredit di akhir laporan", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = cfg.includeReconciliationSummary,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updatePdfEditorialConfig(
+                                                cfg.copy(includeReconciliationSummary = checked),
+                                                showNotification = false
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("default_pdf_reconciliation_switch")
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text("Ringkasan Kewajiban Ibadah & Sosial", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Text("Rekap Fidyah, Kafarat, Wakaf Produktif & Qurban di PDF", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = cfg.includeIbadahObligationsSummary,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updatePdfEditorialConfig(
+                                                cfg.copy(includeIbadahObligationsSummary = checked),
+                                                showNotification = false
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("default_pdf_ibadah_obligations_switch")
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text("Ringkasan Dompet Valas & Ekuivalen IDR", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                        Text("Saldo mata uang asing, kurs editable & total IDR", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = cfg.includeMultiCurrencySummary,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updatePdfEditorialConfig(
+                                                cfg.copy(includeMultiCurrencySummary = checked),
+                                                showNotification = false
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("default_pdf_multicurrency_switch")
+                                    )
+                                }
+
+                                Text(
+                                    "Batas Jumlah Baris Buku Besar di PDF:",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    listOf(0 to "Semua", 50 to "50 Terbaru", 100 to "100 Terbaru", 250 to "250 Terbaru").forEach { (limit, label) ->
+                                        FilterChip(
+                                            selected = cfg.maxJournalEntries == limit,
+                                            onClick = {
+                                                viewModel.updatePdfEditorialConfig(
+                                                    cfg.copy(maxJournalEntries = limit),
+                                                    showNotification = false
+                                                )
+                                            },
+                                            label = { Text(label, fontSize = 11.sp, fontFamily = tacticalMonoFont) },
+                                            shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("default_pdf_max_entries_$limit")
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider()
+
+                                // Checklist 13 Bagian Konten
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "Bagian Isi Laporan (${cfg.activeSectionCount()}/${PdfSectionKey.entries.size})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TextButton(
+                                            onClick = {
+                                                viewModel.updatePdfEditorialConfig(cfg.withAllSectionsIncluded(true), showNotification = false)
+                                            },
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("default_pdf_select_all_sections_btn")
+                                        ) {
+                                            Text("Semua", fontSize = 11.sp)
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                viewModel.updatePdfEditorialConfig(cfg.withContentPreset(PdfContentPreset.RINGKAS_KAS), showNotification = false)
+                                            },
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("default_pdf_compact_sections_btn")
+                                        ) {
+                                            Text("Inti Saja", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                                        PdfSectionKey.entries.forEachIndexed { idx, secKey ->
+                                            val included = cfg.isSectionIncluded(secKey)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .clickable {
+                                                        viewModel.updatePdfEditorialConfig(
+                                                            cfg.withSectionIncluded(secKey, !included),
+                                                            showNotification = false
+                                                        )
+                                                    }
+                                                    .padding(vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                    Text(
+                                                        text = secKey.labelInEditor,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = if (included) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    Text(
+                                                        text = cfg.resolveSectionTitle(secKey, isTactical),
+                                                        fontSize = 10.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                                Switch(
+                                                    checked = included,
+                                                    onCheckedChange = { checked ->
+                                                        viewModel.updatePdfEditorialConfig(
+                                                            cfg.withSectionIncluded(secKey, checked),
+                                                            showNotification = false
+                                                        )
+                                                    },
+                                                    modifier = Modifier.testTag("default_pdf_section_switch_${secKey.name}")
+                                                )
+                                            }
+                                            if (idx < PdfSectionKey.entries.lastIndex) {
+                                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    "Semua perubahan di atas otomatis tersimpan permanen sebagai default untuk seluruh laporan PDF.",
+                                    fontSize = 10.5.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (cfg != PdfEditorialConfig()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.updatePdfEditorialConfig(PdfEditorialConfig())
+                                        hasSessionDateOverride = false
+                                        selectedPdfDateRange = PdfDateRange.allTime()
+                                        Toast.makeText(context, "Default isi PDF dikembalikan ke bawaan lengkap.", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier
+                                        .weight(0.75f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("reset_pdf_default_config_btn"),
+                                    shape = buttonShape
+                                ) {
+                                    Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Reset", fontSize = 11.sp)
+                                }
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    editorialPreviewInitialTab = 1
+                                    editorialPreviewTarget = PdfReportTarget.ALL_IN_ONE
+                                    AppDebugLogger.logUserAction("Ekspor PDF", "Membuka editor kostumisasi redaksi & konten PDF")
+                                },
+                                modifier = Modifier
+                                    .weight(1.4f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("open_pdf_editorial_customizer_btn"),
+                                shape = buttonShape
+                            ) {
+                                Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Ubah Redaksi, Judul & Pratinjau", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -373,14 +921,53 @@ fun ExportReportScreen(
 
             // 1A-2. Pengaturan Rentang Waktu PDF (Masehi & Hijriyah: Dari Kapan Ke Kapan)
             item {
-                PdfDateRangeCard(
-                    uiState = uiState,
-                    dateRange = selectedPdfDateRange,
-                    onDateRangeChange = { newRange ->
-                        selectedPdfDateRange = newRange
-                        AppDebugLogger.logUserAction("Ekspor PDF", "Mengubah periode PDF: ${newRange.formatDualCalendarSummary()}")
+                val matchingDefaultPreset = when {
+                    !selectedPdfDateRange.isCustomEnabled -> PdfDefaultDatePreset.ALL_TIME
+                    selectedPdfDateRange.presetTag == PdfDateRange.PRESET_MASEHI_THIS_MONTH -> PdfDefaultDatePreset.THIS_MONTH_MASEHI
+                    selectedPdfDateRange.presetTag == PdfDateRange.PRESET_MASEHI_LAST_30D -> PdfDefaultDatePreset.LAST_30_DAYS
+                    selectedPdfDateRange.presetTag == PdfDateRange.PRESET_MASEHI_THIS_YEAR -> PdfDefaultDatePreset.THIS_YEAR_MASEHI
+                    selectedPdfDateRange.presetTag == PdfDateRange.PRESET_HIJRI_THIS_MONTH -> PdfDefaultDatePreset.THIS_MONTH_HIJRI
+                    selectedPdfDateRange.presetTag == PdfDateRange.PRESET_HIJRI_THIS_YEAR -> PdfDefaultDatePreset.THIS_YEAR_HIJRI
+                    else -> null
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PdfDateRangeCard(
+                        uiState = uiState,
+                        dateRange = selectedPdfDateRange,
+                        onDateRangeChange = { newRange ->
+                            hasSessionDateOverride = true
+                            selectedPdfDateRange = newRange
+                            AppDebugLogger.logUserAction("Ekspor PDF", "Mengubah periode PDF: ${newRange.formatDualCalendarSummary()}")
+                        }
+                    )
+                    if (matchingDefaultPreset != null && matchingDefaultPreset != uiState.pdfEditorialConfig.defaultDateRangePreset) {
+                        OutlinedButton(
+                            onClick = {
+                                val next = uiState.pdfEditorialConfig.copy(defaultDateRangePreset = matchingDefaultPreset)
+                                viewModel.updatePdfEditorialConfig(next)
+                                hasSessionDateOverride = false
+                                Toast.makeText(
+                                    context,
+                                    "Periode '${matchingDefaultPreset.label}' dijadikan default permanen.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("save_date_range_as_default_btn"),
+                            shape = buttonShape
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Simpan '${matchingDefaultPreset.label}' sbg Periode Default",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
-                )
+                }
             }
 
             // 1B. MASTER ALL-IN-ONE PDF EXPORT CARD (Laporan Utama Lengkap)
@@ -1183,284 +1770,20 @@ fun ExportReportScreen(
 
             // 5. Ekspor Fleksibel Riwayat & Ringkasan Data (CSV & JSON dengan Rentang Tanggal)
             item {
-                var selectedExportType by remember { mutableStateOf(ExportDataType.JOURNAL_ENTRIES) }
-                var selectedExportFormat by remember { mutableStateOf(ExportFormat.CSV) }
-                var selectedDatePreset by remember { mutableStateOf(DateRangePreset.ALL_TIME) }
-
-                val (startMillis, endMillis) = remember(selectedDatePreset) {
-                    val cal = Calendar.getInstance()
-                    when (selectedDatePreset) {
-                        DateRangePreset.ALL_TIME -> Pair(null, null)
-                        DateRangePreset.THIS_MONTH -> {
-                            cal.set(Calendar.DAY_OF_MONTH, 1)
-                            cal.set(Calendar.HOUR_OF_DAY, 0)
-                            cal.set(Calendar.MINUTE, 0)
-                            cal.set(Calendar.SECOND, 0)
-                            cal.set(Calendar.MILLISECOND, 0)
-                            Pair(cal.timeInMillis, System.currentTimeMillis())
-                        }
-                        DateRangePreset.LAST_30_DAYS -> {
-                            val start = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000)
-                            Pair(start, System.currentTimeMillis())
-                        }
-                        DateRangePreset.THIS_YEAR -> {
-                            cal.set(Calendar.DAY_OF_YEAR, 1)
-                            cal.set(Calendar.HOUR_OF_DAY, 0)
-                            cal.set(Calendar.MINUTE, 0)
-                            cal.set(Calendar.SECOND, 0)
-                            cal.set(Calendar.MILLISECOND, 0)
-                            Pair(cal.timeInMillis, System.currentTimeMillis())
-                        }
+                ExportFlexibleCsvJsonCard(
+                    uiState = uiState,
+                    isTactical = isTactical,
+                    cardShape = cardShape,
+                    buttonShape = buttonShape,
+                    tacticalTitleFont = tacticalTitleFont,
+                    tacticalMonoFont = tacticalMonoFont,
+                    onOpenPreview = { file, title, mimeType ->
+                        previewFile = file
+                        previewTitle = title
+                        previewMimeType = mimeType
+                        showPreviewSheet = true
                     }
-                }
-
-                val filteredEntries = remember(uiState.journalEntries, startMillis, endMillis) {
-                    DocumentExporter.filterJournalEntries(uiState.journalEntries, startMillis, endMillis)
-                }
-
-                fun generateSelectedContent(): String {
-                    val startDate = startMillis?.let { Date(it) }
-                    val endDate = endMillis?.let { Date(it) }
-                    return when (selectedExportType) {
-                        ExportDataType.JOURNAL_ENTRIES -> {
-                            if (selectedExportFormat == ExportFormat.CSV) {
-                                DocumentExporter.generateTransactionHistoryCsv(filteredEntries, uiState.accounts, startDate, endDate)
-                            } else {
-                                DocumentExporter.generateTransactionHistoryJson(filteredEntries, uiState.accounts, startDate, endDate)
-                            }
-                        }
-                        ExportDataType.FINANCIAL_SUMMARY -> {
-                            if (selectedExportFormat == ExportFormat.CSV) {
-                                DocumentExporter.generateFinancialSummaryCsv(uiState, startDate, endDate)
-                            } else {
-                                DocumentExporter.generateFinancialSummaryJson(uiState, startDate, endDate)
-                            }
-                        }
-                    }
-                }
-
-                Card(
-                    shape = cardShape,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(if (isTactical) CutCornerShape(6.dp) else CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.TableChart,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    if (isTactical) "CUSTOM SPREADSHEET & JSON EXTRACTOR" else "Ekspor Fleksibel Riwayat & Ringkasan",
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = tacticalTitleFont,
-                                    fontSize = 15.sp
-                                )
-                                Text(
-                                    if (isTactical) "Custom Range, UTF-8 BOM CSV & Structured JSON" else "Pilih Jenis Data, Format CSV/JSON & Rentang Tanggal",
-                                    fontSize = 11.sp,
-                                    fontFamily = tacticalMonoFont,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // A. Pilihan Jenis Data (Riwayat Jurnal vs Ringkasan Kategori)
-                        Text(
-                            "1. Pilih Jenis Data:",
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = tacticalMonoFont,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedExportType == ExportDataType.JOURNAL_ENTRIES,
-                                onClick = { selectedExportType = ExportDataType.JOURNAL_ENTRIES },
-                                label = { Text("Riwayat Jurnal", fontSize = 12.sp, fontFamily = tacticalMonoFont) },
-                                leadingIcon = if (selectedExportType == ExportDataType.JOURNAL_ENTRIES) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
-                                modifier = Modifier.weight(1f).testTag("export_type_journal_chip")
-                            )
-                            FilterChip(
-                                selected = selectedExportType == ExportDataType.FINANCIAL_SUMMARY,
-                                onClick = { selectedExportType = ExportDataType.FINANCIAL_SUMMARY },
-                                label = { Text("Ringkasan Kategori", fontSize = 12.sp, fontFamily = tacticalMonoFont) },
-                                leadingIcon = if (selectedExportType == ExportDataType.FINANCIAL_SUMMARY) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
-                                modifier = Modifier.weight(1f).testTag("export_type_summary_chip")
-                            )
-                        }
-                        Text(
-                            text = selectedExportType.subtitle,
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
-                        )
-
-                        // B. Pilihan Format Data (CSV vs JSON)
-                        Text(
-                            "2. Pilih Format Berkas:",
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = tacticalMonoFont,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedExportFormat == ExportFormat.CSV,
-                                onClick = { selectedExportFormat = ExportFormat.CSV },
-                                label = { Text("CSV Spreadsheet", fontSize = 12.sp, fontFamily = tacticalMonoFont) },
-                                leadingIcon = if (selectedExportFormat == ExportFormat.CSV) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
-                                modifier = Modifier.weight(1f).testTag("export_format_csv_chip")
-                            )
-                            FilterChip(
-                                selected = selectedExportFormat == ExportFormat.JSON,
-                                onClick = { selectedExportFormat = ExportFormat.JSON },
-                                label = { Text("JSON Data", fontSize = 12.sp, fontFamily = tacticalMonoFont) },
-                                leadingIcon = if (selectedExportFormat == ExportFormat.JSON) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
-                                modifier = Modifier.weight(1f).testTag("export_format_json_chip")
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // C. Pilihan Rentang Tanggal (Date Range Selection)
-                        Text(
-                            "3. Rentang Tanggal:",
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = tacticalMonoFont,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedDatePreset == DateRangePreset.ALL_TIME,
-                                onClick = { selectedDatePreset = DateRangePreset.ALL_TIME },
-                                label = { Text("Semua", fontSize = 11.sp, fontFamily = tacticalMonoFont) },
-                                shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
-                                modifier = Modifier.weight(1f).testTag("export_date_range_all_chip")
-                            )
-                            FilterChip(
-                                selected = selectedDatePreset == DateRangePreset.THIS_MONTH,
-                                onClick = { selectedDatePreset = DateRangePreset.THIS_MONTH },
-                                label = { Text("Bulan Ini", fontSize = 11.sp, fontFamily = tacticalMonoFont) },
-                                shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
-                                modifier = Modifier.weight(1.1f).testTag("export_date_range_month_chip")
-                            )
-                            FilterChip(
-                                selected = selectedDatePreset == DateRangePreset.LAST_30_DAYS,
-                                onClick = { selectedDatePreset = DateRangePreset.LAST_30_DAYS },
-                                label = { Text("30 Hari", fontSize = 11.sp, fontFamily = tacticalMonoFont) },
-                                shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
-                                modifier = Modifier.weight(1f).testTag("export_date_range_30d_chip")
-                            )
-                            FilterChip(
-                                selected = selectedDatePreset == DateRangePreset.THIS_YEAR,
-                                onClick = { selectedDatePreset = DateRangePreset.THIS_YEAR },
-                                label = { Text("Tahun Ini", fontSize = 11.sp, fontFamily = tacticalMonoFont) },
-                                shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
-                                modifier = Modifier.weight(1.1f).testTag("export_date_range_year_chip")
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // D. Info Box Ringkasan Filter
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(if (isTactical) CutCornerShape(4.dp) else RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                "Menyaring ${filteredEntries.size} entri transaksi (${selectedDatePreset.label}) • Format: ${selectedExportFormat.extension.uppercase()}",
-                                fontSize = 11.sp,
-                                fontFamily = tacticalMonoFont,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // E. Tombol Aksi Salin Data & Bagikan Berkas
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            FilledTonalButton(
-                                onClick = {
-                                    val content = generateSelectedContent()
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clip = ClipData.newPlainText("Amanah Ledger Export", content)
-                                    clipboard.setPrimaryClip(clip)
-                                    Toast.makeText(context, "Data ${selectedExportType.title} (${selectedExportFormat.label}) disalin ke Clipboard!", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.weight(1f).testTag("copy_csv_btn"),
-                                shape = buttonShape
-                            ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Salin Data")
-                            }
-
-                            Button(
-                                onClick = {
-                                    val content = generateSelectedContent()
-                                    val prefix = if (selectedExportType == ExportDataType.JOURNAL_ENTRIES) "Jurnal_AmanahLedger" else "Ringkasan_AmanahLedger"
-                                    val file = DocumentExporter.createExportFile(context, content, prefix, selectedExportFormat.extension)
-                                    previewFile = file
-                                    previewTitle = if (isTactical) "EKSPOR // ${selectedExportType.title.uppercase()}" else "Ekspor ${selectedExportType.title}"
-                                    previewMimeType = selectedExportFormat.mimeType
-                                    showPreviewSheet = true
-                                },
-                                modifier = Modifier.weight(1f).testTag("share_csv_btn"),
-                                shape = buttonShape
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Pratinjau / Bagikan")
-                            }
-                        }
-                    }
-                }
+                )
             }
 
             // 6. Summary Metrics Card
@@ -1491,163 +1814,17 @@ fun ExportReportScreen(
 
     // In-App Quick Document Preview Bottom Sheet
     if (showPreviewSheet && previewFile != null) {
-        val sheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
-            onDismissRequest = { showPreviewSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = if (isTactical) CutCornerShape(topStart = 16.dp, topEnd = 16.dp) else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-        ) {
-            val file = previewFile!!
-            val fileSizeKb = file.length() / 1024
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(if (isTactical) CutCornerShape(8.dp) else CircleShape)
-                            .background(
-                                if (previewMimeType == "text/csv") MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f)
-                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (previewMimeType == "text/csv") Icons.Default.TableChart else Icons.Default.PictureAsPdf,
-                            contentDescription = null,
-                            tint = if (previewMimeType == "text/csv") MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = previewTitle,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            fontFamily = tacticalTitleFont,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = file.name,
-                            fontSize = 12.sp,
-                            fontFamily = tacticalMonoFont,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Detail Dokumen Card
-                Card(
-                    shape = cardShape,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Status Validasi", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                if (isTactical) "VERIFIED // ZERO-DEFICIT OK" else "Sah & Terverifikasi Fiqh",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = tacticalMonoFont,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Ukuran Berkas", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                "$fileSizeKb KB (${file.length()} bytes)",
-                                fontSize = 12.sp,
-                                fontFamily = tacticalMonoFont,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Format Dokumen", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                if (previewMimeType == "text/csv") "CSV Spreadsheet (UTF-8 BOM)" else "Adobe PDF Portable Document (A4)",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            if (previewMimeType == "application/pdf") {
-                                FinancialPdfGenerator.viewPdfReport(context, file)
-                            } else {
-                                DocumentExporter.shareFile(context, file, previewMimeType, "Buka $previewTitle")
-                            }
-                        },
-                        modifier = Modifier.weight(1f).testTag("preview_open_external_btn"),
-                        shape = buttonShape
-                    ) {
-                        Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Buka Dokumen", fontSize = 12.sp)
-                    }
-
-                    Button(
-                        onClick = {
-                            if (previewMimeType == "application/pdf") {
-                                FinancialPdfGenerator.sharePdfReport(context, file)
-                            } else {
-                                DocumentExporter.shareFile(context, file, previewMimeType, "Bagikan $previewTitle")
-                            }
-                        },
-                        modifier = Modifier.weight(1.2f).testTag("preview_share_direct_btn"),
-                        shape = buttonShape
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Bagikan Berkas", fontSize = 12.sp)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                FilledTonalButton(
-                    onClick = { showPreviewSheet = false },
-                    modifier = Modifier.fillMaxWidth().testTag("preview_close_sheet_btn"),
-                    shape = buttonShape
-                ) {
-                    Text("Tutup Pratinjau")
-                }
-                Spacer(modifier = Modifier.height(20.dp))
-            }
-        }
+        ExportQuickPreviewBottomSheet(
+            file = previewFile!!,
+            title = previewTitle,
+            mimeType = previewMimeType,
+            isTactical = isTactical,
+            cardShape = cardShape,
+            buttonShape = buttonShape,
+            tacticalTitleFont = tacticalTitleFont,
+            tacticalMonoFont = tacticalMonoFont,
+            onDismiss = { showPreviewSheet = false }
+        )
     }
 
     editorialPreviewTarget?.let { target ->

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,7 +56,7 @@ import com.example.ui.theme.isTactical
 import com.example.ui.theme.TacticalSubScreenHeader
 import com.example.ui.theme.CyberNeonGreen
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,10 +78,8 @@ import com.example.core.scheduler.RecurringFrequency
 import com.example.core.scheduler.RecurringTransaction
 import com.example.core.scheduler.RecurringType
 import com.example.core.state.AmanahLedgerViewModel
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
+import com.example.core.util.AmanahFormatters
 import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,19 +88,13 @@ fun RecurringTransactionsScreen(
     onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showAddDialog by remember { mutableStateOf(false) }
     var editingRecurring by remember { mutableStateOf<RecurringTransaction?>(null) }
     var selectedToExecute by remember { mutableStateOf<RecurringTransaction?>(null) }
     var executionSuccessMsg by remember { mutableStateOf<String?>(null) }
 
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")) }
-
-    fun formatRupiah(amount: Double): String {
-        val formatter = NumberFormat.getNumberInstance(Locale("id", "ID"))
-        formatter.maximumFractionDigits = 0
-        return formatter.format(amount)
-    }
+    fun formatRupiah(amount: Double): String = AmanahFormatters.formatInteger(amount)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -424,12 +418,16 @@ fun RecurringTransactionsScreen(
 
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = "Jatuh Tempo Berikutnya",
+                                        text = if (item.useHijriMonthlySchedule && item.frequency == RecurringFrequency.MONTHLY) {
+                                            "Jatuh Tempo (Tgl ${item.hijriDayOfMonth} H)"
+                                        } else {
+                                            "Jatuh Tempo Berikutnya"
+                                        },
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = dateFormat.format(item.nextDueDate),
+                                        text = AmanahFormatters.formatDateShort(item.nextDueDate),
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.sp,
                                         color = if (isDue) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface
@@ -554,13 +552,15 @@ fun RecurringTransactionFormDialog(
     onDismiss: () -> Unit,
     onSaved: () -> Unit
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     var title by remember { mutableStateOf(initialItem?.title ?: "") }
     var isIncome by remember { mutableStateOf(initialItem?.type == RecurringType.INCOME) }
     var amountText by remember { mutableStateOf(initialItem?.amount?.toLong()?.toString() ?: "") }
     var frequency by remember { mutableStateOf(initialItem?.frequency ?: RecurringFrequency.MONTHLY) }
     var dayOfMonth by remember { mutableIntStateOf(initialItem?.dayOfMonthOrWeek ?: 1) }
+    var useHijriMonthly by remember { mutableStateOf(initialItem?.useHijriMonthlySchedule ?: false) }
+    var hijriDayOfMonth by remember { mutableIntStateOf(initialItem?.hijriDayOfMonth ?: 1) }
     var infaqRatePercent by remember { mutableDoubleStateOf((initialItem?.customInfaqRate ?: 0.05) * 100.0) }
 
     val expenseCategories = remember(state.accounts) {
@@ -590,6 +590,7 @@ fun RecurringTransactionFormDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnClickOutside = false),
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(18.dp),
         title = {
@@ -665,32 +666,74 @@ fun RecurringTransactionFormDialog(
                     )
                 )
 
-                // Tanggal Setiap Bulan
+                // Siklus Kalender Masehi vs Hijriyah
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Jatuh Tempo Tgl:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Ikuti Bulan Hijriyah (Qamariyah)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Cocok untuk jadwal infaq/zakat rutin per bulan Islam",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = useHijriMonthly,
+                        onCheckedChange = { useHijriMonthly = it },
+                        modifier = Modifier.testTag("recurring_hijri_toggle")
+                    )
+                }
+
+                // Tanggal Setiap Bulan (Masehi 1..31 atau Hijriyah 1..29)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (useHijriMonthly) "Tanggal Hijriyah:" else "Jatuh Tempo Tgl:",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Button(
-                            onClick = { if (dayOfMonth > 1) dayOfMonth-- },
+                            onClick = {
+                                if (useHijriMonthly) {
+                                    if (hijriDayOfMonth > 1) hijriDayOfMonth--
+                                } else {
+                                    if (dayOfMonth > 1) dayOfMonth--
+                                }
+                            },
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
                         ) { Text("-") }
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Tgl $dayOfMonth",
+                            text = if (useHijriMonthly) "$hijriDayOfMonth H" else "Tgl $dayOfMonth",
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Button(
-                            onClick = { if (dayOfMonth < 31) dayOfMonth++ },
+                            onClick = {
+                                if (useHijriMonthly) {
+                                    if (hijriDayOfMonth < 29) hijriDayOfMonth++
+                                } else {
+                                    if (dayOfMonth < 31) dayOfMonth++
+                                }
+                            },
                             shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
                         ) { Text("+") }
                     }
@@ -741,6 +784,13 @@ fun RecurringTransactionFormDialog(
                 onClick = {
                     val amountVal = amountText.toDoubleOrNull() ?: 0.0
                     if (title.isNotBlank() && amountVal > 0.0) {
+                        val computedNextDue = RecurringTransaction.calculateInitialDueDate(
+                            frequency = frequency,
+                            dayValue = dayOfMonth,
+                            useHijriMonthlySchedule = useHijriMonthly,
+                            hijriDayOfMonth = hijriDayOfMonth,
+                            hijriOffsetDays = state.selectedHijriOffset
+                        )
                         val recurringItem = initialItem?.copy(
                             title = title,
                             type = if (isIncome) RecurringType.INCOME else RecurringType.EXPENSE,
@@ -749,7 +799,10 @@ fun RecurringTransactionFormDialog(
                             assetAccountId = selectedAssetId,
                             frequency = frequency,
                             dayOfMonthOrWeek = dayOfMonth,
-                            customInfaqRate = infaqRatePercent / 100.0
+                            customInfaqRate = infaqRatePercent / 100.0,
+                            useHijriMonthlySchedule = useHijriMonthly,
+                            hijriDayOfMonth = hijriDayOfMonth,
+                            nextDueDate = computedNextDue
                         ) ?: RecurringTransaction(
                             title = title,
                             type = if (isIncome) RecurringType.INCOME else RecurringType.EXPENSE,
@@ -760,7 +813,10 @@ fun RecurringTransactionFormDialog(
                             dayOfMonthOrWeek = dayOfMonth,
                             customInfaqRate = infaqRatePercent / 100.0,
                             isActive = true,
-                            autoExecute = true
+                            autoExecute = true,
+                            useHijriMonthlySchedule = useHijriMonthly,
+                            hijriDayOfMonth = hijriDayOfMonth,
+                            nextDueDate = computedNextDue
                         )
                         if (initialItem != null) {
                             viewModel.updateRecurringTransaction(recurringItem)

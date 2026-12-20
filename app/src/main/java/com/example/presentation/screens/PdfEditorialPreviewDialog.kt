@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -82,7 +83,9 @@ import com.example.core.debug.AppDebugLogger
 import com.example.core.report.AllInOneMasterPdfGenerator
 import com.example.core.report.AnnualBaznasZakatPdfGenerator
 import com.example.core.report.FinancialPdfGenerator
+import com.example.core.report.PdfContentPreset
 import com.example.core.report.PdfDateRange
+import com.example.core.report.PdfDefaultDatePreset
 import com.example.core.report.PdfEditorialConfig
 import com.example.core.report.PdfEditorialStyle
 import com.example.core.report.PdfSectionCustomization
@@ -113,7 +116,8 @@ enum class PdfReportTarget(
         configurableSections = listOf(
             PdfSectionKey.WALLETS,
             PdfSectionKey.CASHFLOW_KASAB,
-            PdfSectionKey.ZAKAT_MAAL_FITRAH
+            PdfSectionKey.ZAKAT_MAAL_FITRAH,
+            PdfSectionKey.QARDH_HASAN
         )
     ),
     COMPREHENSIVE_LEDGER(
@@ -128,6 +132,7 @@ enum class PdfReportTarget(
         displayTitle = "Laporan Zakat, Infaq & Sedekah",
         defaultFilePrefix = "Laporan_Zakat_Infaq",
         configurableSections = listOf(
+            PdfSectionKey.ZAKAT_MAAL_FITRAH,
             PdfSectionKey.ZAKAT_PROFESI_PERNIAGAAN,
             PdfSectionKey.SEDEKAH_SUBUH,
             PdfSectionKey.ASNAF_DISTRIBUTION,
@@ -173,10 +178,19 @@ fun PdfEditorialPreviewDialog(
     val monoFont = if (isTactical) ShareTechMonoFontFamily else null
 
     var activeTab by remember { mutableIntStateOf(initialTab) }
-    var draftConfig by remember(uiState.pdfEditorialConfig) { mutableStateOf(uiState.pdfEditorialConfig) }
+    var draftConfig by remember { mutableStateOf(uiState.pdfEditorialConfig) }
     var draftDateRange by remember(dateRange) { mutableStateOf(dateRange) }
     var showInlineDatePicker by remember { mutableStateOf(false) }
+    var showDiscardConfirmDialog by remember { mutableStateOf(false) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
+    val hasUnsavedChanges = draftConfig != uiState.pdfEditorialConfig
+    val handleCloseRequest: () -> Unit = {
+        if (hasUnsavedChanges) {
+            showDiscardConfirmDialog = true
+        } else {
+            onDismiss()
+        }
+    }
 
     var previewFile by remember { mutableStateOf<File?>(null) }
     var renderedPages by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
@@ -213,8 +227,11 @@ fun PdfEditorialPreviewDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        onDismissRequest = handleCloseRequest,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false
+        )
     ) {
         Surface(
             modifier = Modifier
@@ -240,7 +257,7 @@ fun PdfEditorialPreviewDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Pratinjau & Redaksi PDF",
+                                    text = "Pratinjau & Default Isi PDF",
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = titleFont,
                                     fontSize = 16.sp,
@@ -256,7 +273,7 @@ fun PdfEditorialPreviewDialog(
                                 )
                             }
                             IconButton(
-                                onClick = onDismiss,
+                                onClick = handleCloseRequest,
                                 modifier = Modifier
                                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     .testTag("pdf_preview_close_btn")
@@ -498,7 +515,89 @@ fun PdfEditorialPreviewDialog(
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // 0. Rentang Periode Masehi / Hijriyah
+                            // 0. Preset Isi Default & Rentang Periode Otomatis
+                            Text(
+                                "0. Default Isi & Periode Laporan Otomatis",
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = titleFont,
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                "Setelah disimpan dengan tombol Simpan Default, pengaturan ini otomatis dipakai untuk semua ekspor PDF berikutnya.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            val matchedPreset = draftConfig.detectContentPreset()
+                            Text(
+                                "Preset Kelengkapan Isi:",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                PdfContentPreset.entries.forEach { preset ->
+                                    val selected = matchedPreset == preset
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            draftConfig = draftConfig.withContentPreset(preset)
+                                            refreshTrigger++
+                                        },
+                                        label = { Text(preset.shortLabel, fontSize = 11.sp) },
+                                        leadingIcon = if (selected) {
+                                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                        } else null,
+                                        shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("pdf_preview_content_preset_${preset.name}")
+                                    )
+                                }
+                            }
+                            Text(
+                                text = matchedPreset?.description
+                                    ?: "Mode Kustom: ${draftConfig.activeSectionCount()}/${PdfSectionKey.entries.size} bagian diaktifkan.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Text(
+                                "Periode Default Saat Membuka Ekspor:",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                PdfDefaultDatePreset.entries.forEach { datePreset ->
+                                    val selected = draftConfig.defaultDateRangePreset == datePreset
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            draftConfig = draftConfig.copy(defaultDateRangePreset = datePreset)
+                                            val computed = datePreset.toPdfDateRange(uiState.selectedHijriOffset)
+                                            draftDateRange = computed
+                                            onDateRangeChanged(computed)
+                                        },
+                                        label = { Text(datePreset.shortLabel, fontSize = 11.sp) },
+                                        leadingIcon = if (selected) {
+                                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                        } else null,
+                                        shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("pdf_preview_default_date_${datePreset.name}")
+                                    )
+                                }
+                            }
+
                             PdfDateRangeCard(
                                 uiState = uiState,
                                 dateRange = draftDateRange,
@@ -694,9 +793,11 @@ fun PdfEditorialPreviewDialog(
                                     .testTag("pdf_edit_closing_note_input")
                             )
 
-                            // Toggles opsi tampilan tambahan
+                            // Toggles opsi detail & tampilan tambahan
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -708,7 +809,9 @@ fun PdfEditorialPreviewDialog(
                                 )
                             }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -718,6 +821,63 @@ fun PdfEditorialPreviewDialog(
                                     onCheckedChange = { draftConfig = draftConfig.copy(includeExecutiveKpis = it) },
                                     modifier = Modifier.testTag("pdf_edit_kpi_switch")
                                 )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Sertakan Rincian Debit/Kredit Buku Besar", fontSize = 13.sp)
+                                    Text("Tampilkan baris pos akun D/K di bawah setiap entri jurnal", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Switch(
+                                    checked = draftConfig.includeJournalDebitCreditDetail,
+                                    onCheckedChange = { draftConfig = draftConfig.copy(includeJournalDebitCreditDetail = it) },
+                                    modifier = Modifier.testTag("pdf_edit_dc_detail_switch")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Sertakan Kantong Kas Saldo Rp 0", fontSize = 13.sp)
+                                    Text("Jika mati, dompet kosong disembunyikan agar tabel ringkas", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Switch(
+                                    checked = draftConfig.includeZeroBalanceWallets,
+                                    onCheckedChange = { draftConfig = draftConfig.copy(includeZeroBalanceWallets = it) },
+                                    modifier = Modifier.testTag("pdf_edit_zero_wallets_switch")
+                                )
+                            }
+                            Text(
+                                "Batas Entri Buku Besar dalam PDF:",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                listOf(0 to "Semua", 50 to "50 Terakhir", 100 to "100 Terakhir", 250 to "250 Terakhir").forEach { (limit, label) ->
+                                    val selected = draftConfig.maxJournalEntries == limit
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { draftConfig = draftConfig.copy(maxJournalEntries = limit) },
+                                        label = { Text(label, fontSize = 11.sp) },
+                                        shape = if (isTactical) CutCornerShape(4.dp) else FilterChipDefaults.shape,
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("pdf_edit_max_journal_$limit")
+                                    )
+                                }
                             }
 
                             HorizontalDivider()
@@ -776,13 +936,38 @@ fun PdfEditorialPreviewDialog(
                              // D. Kebebasan Penamaan & Pemilihan Bagian Konten
                              if (target.configurableSections.isNotEmpty()) {
                                  HorizontalDivider()
-                                Text(
-                                    "4. Penamaan & Pilihan Isi Konten (${target.configurableSections.size} Bagian)",
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = titleFont,
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "4. Bagian Isi Konten (${target.configurableSections.count { draftConfig.isSectionIncluded(it) }}/${target.configurableSections.size})",
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = titleFont,
+                                        fontSize = 14.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        TextButton(
+                                            onClick = { draftConfig = draftConfig.withAllSectionsIncluded(true) },
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("pdf_sections_select_all_btn")
+                                        ) {
+                                            Text("Semua", fontSize = 11.sp)
+                                        }
+                                        TextButton(
+                                            onClick = { draftConfig = draftConfig.withContentPreset(PdfContentPreset.RINGKAS_KAS) },
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("pdf_sections_core_only_btn")
+                                        ) {
+                                            Text("Inti Kas", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
                                 Text(
                                     "Ubah nama sub-bab sesuai selera Anda atau matikan bagian yang tidak ingin disertakan.",
                                     fontSize = 11.sp,
@@ -798,7 +983,9 @@ fun PdfEditorialPreviewDialog(
                                     ) {
                                         Column(modifier = Modifier.padding(12.dp)) {
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 48.dp),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
@@ -811,9 +998,7 @@ fun PdfEditorialPreviewDialog(
                                                 Switch(
                                                     checked = secCustom.included,
                                                     onCheckedChange = { checked ->
-                                                        val updated = draftConfig.sectionCustomizations.toMutableMap()
-                                                        updated[secKey] = secCustom.copy(included = checked)
-                                                        draftConfig = draftConfig.copy(sectionCustomizations = updated)
+                                                        draftConfig = draftConfig.withSectionIncluded(secKey, checked)
                                                     },
                                                     modifier = Modifier.testTag("pdf_section_toggle_${secKey.name}")
                                                 )
@@ -890,7 +1075,29 @@ fun PdfEditorialPreviewDialog(
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         HorizontalDivider()
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = draftConfig.buildDefaultSummaryText(),
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (hasUnsavedChanges) "Belum disimpan" else "Default aktif",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (hasUnsavedChanges) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -900,17 +1107,23 @@ fun PdfEditorialPreviewDialog(
                                     onSaveAsDefault(draftConfig)
                                     onDateRangeChanged(draftDateRange)
                                     refreshTrigger++
-                                    Toast.makeText(context, "Redaksi & periode PDF disimpan.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Default isi & redaksi PDF disimpan permanen.", Toast.LENGTH_SHORT).show()
                                 },
+                                contentPadding = PaddingValues(horizontal = 8.dp),
                                 modifier = Modifier
-                                    .weight(0.95f)
+                                    .weight(1.15f)
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("pdf_preview_save_default_btn"),
                                 shape = buttonShape
                             ) {
                                 Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Simpan", fontSize = 11.sp, maxLines = 1)
+                                Text(
+                                    text = "Simpan Default",
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
 
                             OutlinedButton(
@@ -924,8 +1137,9 @@ fun PdfEditorialPreviewDialog(
                                         Toast.makeText(context, "Gagal membuka PDF: ${e.message}", Toast.LENGTH_LONG).show()
                                     }
                                 },
+                                contentPadding = PaddingValues(horizontal = 8.dp),
                                 modifier = Modifier
-                                    .weight(0.95f)
+                                    .weight(0.78f)
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("pdf_preview_open_viewer_btn"),
                                 shape = buttonShape
@@ -947,21 +1161,61 @@ fun PdfEditorialPreviewDialog(
                                         Toast.makeText(context, "Gagal ekspor PDF: ${e.message}", Toast.LENGTH_LONG).show()
                                     }
                                 },
+                                contentPadding = PaddingValues(horizontal = 8.dp),
                                 modifier = Modifier
-                                    .weight(1.3f)
+                                    .weight(1.07f)
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("pdf_preview_final_export_btn"),
                                 shape = buttonShape
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text("Ekspor PDF", fontSize = 12.sp, maxLines = 1)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Ekspor PDF", fontSize = 11.sp, maxLines = 1)
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showDiscardConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirmDialog = false },
+            title = {
+                Text("Simpan Perubahan Default PDF?", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            },
+            text = {
+                Text(
+                    "Anda mengubah isi atau redaksi default laporan PDF (${draftConfig.buildDefaultSummaryText()}). Simpan agar berlaku untuk ekspor berikutnya?",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveAsDefault(draftConfig)
+                        onDateRangeChanged(draftDateRange)
+                        showDiscardConfirmDialog = false
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("pdf_discard_save_btn")
+                ) {
+                    Text("Simpan & Tutup")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDiscardConfirmDialog = false
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("pdf_discard_ignore_btn")
+                ) {
+                    Text("Buang Perubahan")
+                }
+            }
+        )
     }
 }
 

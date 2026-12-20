@@ -1,5 +1,6 @@
 package com.example.core.analytics
 
+import androidx.compose.runtime.Immutable
 import com.example.core.accounting.Account
 import com.example.core.accounting.AccountCategory
 import com.example.core.accounting.JournalEntry
@@ -26,6 +27,7 @@ enum class TraceBucket(val label: String) {
     TRANSFER_QARDH("Mutasi & Qardh")
 }
 
+@Immutable
 data class PeriodDeltaMetric(
     val current: Double = 0.0,
     val previous: Double = 0.0
@@ -39,6 +41,7 @@ data class PeriodDeltaMetric(
         }
 }
 
+@Immutable
 data class TraceableJournalItem(
     val id: String,
     val date: Date,
@@ -52,6 +55,7 @@ data class TraceableJournalItem(
     val creditAccounts: String
 )
 
+@Immutable
 data class FinancialHealthAndTraceReport(
     val periodFilter: TracePeriodFilter,
     val periodIncomeTotal: Double,

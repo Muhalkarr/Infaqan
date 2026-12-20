@@ -65,7 +65,7 @@ import com.example.ui.theme.isTactical
 import com.example.ui.theme.TacticalSubScreenHeader
 import com.example.ui.theme.CyberNeonGreen
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,7 +99,7 @@ fun SedekahSubuhScreen(
     onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val subuhState = state.sedekahSubuhState
 
     var showCustomGiveDialog by remember { mutableStateOf(false) }

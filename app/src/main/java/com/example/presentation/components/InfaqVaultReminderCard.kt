@@ -29,8 +29,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,14 +65,13 @@ import androidx.core.content.ContextCompat
 import com.example.core.infaq.InfaqReminderFrequency
 import com.example.core.infaq.InfaqRule
 import com.example.core.infaq.InfaqVaultReminderConfig
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.LocalAppThemeMode
 import com.example.ui.theme.ShareTechMonoFontFamily
 import com.example.ui.theme.isTactical
 import com.example.ui.theme.rememberAppCardShape
 import com.example.ui.theme.rememberAppShape
-import java.text.NumberFormat
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,7 +88,7 @@ fun InfaqVaultReminderCard(
     val isTactical = themeMode.isTactical
     val cardShape = rememberAppCardShape(16)
     val pillShape = rememberAppShape(8)
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = remember { AmanahFormatters.numberFormat() }
 
     var showTimePickerDialog by remember { mutableStateOf(false) }
     var pendingActionAfterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -685,7 +684,7 @@ fun InfaqVaultReminderCard(
                     .testTag("infaq_reminder_test_btn")
             ) {
                 Icon(
-                    imageVector = Icons.Default.Send,
+                    imageVector = Icons.AutoMirrored.Filled.Send,
                     contentDescription = "Kirim Notifikasi Uji Coba",
                     modifier = Modifier.size(16.dp)
                 )

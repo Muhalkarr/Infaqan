@@ -68,8 +68,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.core.rezeki.RezekiCategory
 import com.example.core.rezeki.RezekiNonTunaiRecord
-import java.text.NumberFormat
-import java.util.Locale
+import com.example.core.util.AmanahFormatters
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -95,15 +94,50 @@ fun EditRezekiDialog(
     var notes by remember(record) { mutableStateOf(record.notes) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = remember { AmanahFormatters.numberFormat() }
     val parsedValue = estimatedValueText.toDoubleOrNull() ?: 0.0
     val suggestedInfaq = parsedValue * record.suggestedInfaqRate
 
     val isTactical = LocalAppThemeMode.current.isTactical
+    val initialValueStr = remember(record) {
+        val v = record.estimatedValue
+        if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+    }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+    val hasUnsavedChanges = title != record.title ||
+        giverName != record.giverName ||
+        category != record.category ||
+        estimatedValueText != initialValueStr ||
+        notes != record.notes
+
+    val attemptDismiss = {
+        if (hasUnsavedChanges) {
+            showDiscardDialog = true
+        } else {
+            onDismiss()
+        }
+    }
+
+    if (showDiscardDialog) {
+        UnsavedInputDiscardDialog(
+            title = "Batalkan Perubahan Rezeki?",
+            message = "Anda sudah mengubah rincian catatan rezeki. Yakin ingin menutup tanpa menyimpan?",
+            continueLabel = "Lanjut Mengedit",
+            discardLabel = "Buang & Tutup",
+            onContinue = { showDiscardDialog = false },
+            onDiscard = {
+                showDiscardDialog = false
+                onDismiss()
+            }
+        )
+    }
 
     Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        onDismissRequest = attemptDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = !hasUnsavedChanges
+        )
     ) {
         Card(
             shape = if (isTactical) CutCornerShape(12.dp) else RoundedCornerShape(20.dp),
@@ -159,7 +193,7 @@ fun EditRezekiDialog(
                         }
                     }
 
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = attemptDismiss) {
                         Icon(Icons.Default.Close, contentDescription = "Tutup")
                     }
                 }

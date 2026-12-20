@@ -1,5 +1,6 @@
 package com.example.core.receipt
 
+import androidx.compose.runtime.Immutable
 import java.util.Date
 import java.util.UUID
 
@@ -14,6 +15,7 @@ enum class ReceiptType(val displayName: String, val iconKey: String) {
     OTHER("Lampiran Dokumen Lain", "attachment")
 }
 
+@Immutable
 data class ReceiptAttachment(
     val id: String = UUID.randomUUID().toString(),
     val title: String,

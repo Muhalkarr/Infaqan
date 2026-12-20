@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.File
 
 plugins {
   alias(libs.plugins.android.application)
@@ -9,6 +10,110 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+data class ResolvedBuildVersion(
+  val versionCode: Int,
+  val versionName: String,
+  val source: String,
+  val commitCount: Int,
+  val commitHash: String
+)
+
+fun runGitCommand(dir: File, vararg args: String): String? {
+  return try {
+    val execResult = providers.exec {
+      workingDir(dir)
+      commandLine(listOf("git") + args)
+      isIgnoreExitValue = true
+    }
+    if (execResult.result.get().exitValue == 0) {
+      execResult.standardOutput.asText.get().trim()
+    } else {
+      null
+    }
+  } catch (_: Exception) {
+    null
+  }
+}
+
+fun resolveAutomatedBuildVersion(rootProjectDir: File, releaseNotesFile: File): ResolvedBuildVersion {
+  var baseMajor = 2
+  var baseMinor = 7
+  var basePatch = 0
+  var fallbackVersionCode = 20700
+
+  if (releaseNotesFile.exists()) {
+    val content = releaseNotesFile.readText()
+    Regex(""""baseVersion"\s*:\s*"(\d+)\.(\d+)\.(\d+)"""").find(content)?.let { m ->
+      baseMajor = m.groupValues[1].toIntOrNull() ?: baseMajor
+      baseMinor = m.groupValues[2].toIntOrNull() ?: baseMinor
+      basePatch = m.groupValues[3].toIntOrNull() ?: basePatch
+    }
+    Regex(""""baseVersionCode"\s*:\s*(\d+)""").find(content)?.let { m ->
+      fallbackVersionCode = m.groupValues[1].toIntOrNull() ?: fallbackVersionCode
+    }
+  }
+
+  val hasGitMetadata = File(rootProjectDir, ".git").exists()
+  val isGitRepo = hasGitMetadata && runGitCommand(rootProjectDir, "rev-parse", "--is-inside-work-tree") == "true"
+  if (!isGitRepo) {
+    return ResolvedBuildVersion(
+      versionCode = fallbackVersionCode,
+      versionName = "$baseMajor.$baseMinor.$basePatch",
+      source = "MANIFEST_FALLBACK",
+      commitCount = 0,
+      commitHash = "local-snapshot"
+    )
+  }
+
+  val totalCommits = runGitCommand(rootProjectDir, "rev-list", "--count", "HEAD")?.toIntOrNull() ?: 0
+  val shortHash = runGitCommand(rootProjectDir, "rev-parse", "--short", "HEAD")?.takeIf { it.isNotBlank() } ?: "head"
+  val latestTag = runGitCommand(rootProjectDir, "describe", "--tags", "--abbrev=0")
+
+  var tagMajor = baseMajor
+  var tagMinor = baseMinor
+  var tagPatch = basePatch
+  val commitsSinceTag: String? = if (!latestTag.isNullOrBlank()) {
+    Regex("""v?(\d+)\.(\d+)(?:\.(\d+))?""").find(latestTag)?.let { m ->
+      tagMajor = m.groupValues[1].toIntOrNull() ?: baseMajor
+      tagMinor = m.groupValues[2].toIntOrNull() ?: baseMinor
+      tagPatch = m.groupValues[3].toIntOrNull() ?: 0
+    }
+    runGitCommand(rootProjectDir, "log", "$latestTag..HEAD", "--format=%s%n%b")
+  } else {
+    runGitCommand(rootProjectDir, "log", "-n", "50", "--format=%s%n%b")
+  }
+
+  val lines = commitsSinceTag?.lines()?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+  val hasBreaking = lines.any {
+    it.contains("BREAKING CHANGE:", ignoreCase = true) ||
+      Regex("""^[a-zA-Z]+(?:\([^)]+\))?!:""").containsMatchIn(it)
+  }
+  val hasFeat = lines.any { Regex("""^feat(?:\([^)]+\))?:""", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+
+  val (nextMajor, nextMinor, nextPatch) = when {
+    lines.isEmpty() -> Triple(tagMajor, tagMinor, tagPatch)
+    hasBreaking -> Triple(tagMajor + 1, 0, 0)
+    hasFeat -> Triple(tagMajor, tagMinor + 1, 0)
+    else -> Triple(tagMajor, tagMinor, tagPatch + 1)
+  }
+
+  val computedCode = ((nextMajor * 10000) + (nextMinor * 100) + nextPatch + totalCommits)
+    .coerceAtLeast(fallbackVersionCode)
+
+  return ResolvedBuildVersion(
+    versionCode = computedCode,
+    versionName = "$nextMajor.$nextMinor.$nextPatch",
+    source = "GIT_CONVENTIONAL_COMMITS",
+    commitCount = totalCommits,
+    commitHash = shortHash
+  )
+}
+
+val resolvedAppVersion = resolveAutomatedBuildVersion(
+  rootProjectDir = rootProject.projectDir,
+  releaseNotesFile = file("src/main/assets/release_notes.json")
+)
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -17,8 +122,13 @@ android {
     applicationId = "com.aistudio.amanahledger.syar"
     minSdk = 24
     targetSdk = 36
-    versionCode = 2
-    versionName = "2.4"
+    versionCode = resolvedAppVersion.versionCode
+    versionName = resolvedAppVersion.versionName
+
+    buildConfigField("String", "VERSION_SOURCE", "\"${resolvedAppVersion.source}\"")
+    buildConfigField("int", "GIT_COMMIT_COUNT", "${resolvedAppVersion.commitCount}")
+    buildConfigField("String", "GIT_COMMIT_HASH", "\"${resolvedAppVersion.commitHash}\"")
+    buildConfigField("String", "SEMVER_RULE", "\"Conventional Commits (MAJOR.MINOR.PATCH)\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -85,7 +195,7 @@ dependencies {
   // implementation(libs.androidx.camera.core)
   // implementation(libs.androidx.camera.lifecycle)
   // implementation(libs.androidx.camera.view)
-  // implementation(libs.mlkit.text.recognition)
+  implementation(libs.mlkit.text.recognition)
   implementation(libs.androidx.biometric)
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
@@ -102,6 +212,8 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.work.runtime.ktx)
+  implementation(libs.androidx.glance.appwidget)
+  implementation(libs.androidx.glance.material3)
   implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)

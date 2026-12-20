@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,12 +55,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.accounting.JournalEntry
 import com.example.core.budget.BudgetAllocation
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.GoldLight
 import com.example.ui.theme.LocalAppThemeMode
 import com.example.ui.theme.isTactical
-import java.text.NumberFormat
-import java.util.Locale
 
+@Immutable
 data class ShariaBudgetPartition(
     val id: String,
     val title: String,
@@ -78,7 +79,7 @@ fun BudgetCategoryAllocationChart(
     onNavigateToBudget: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = remember { AmanahFormatters.numberFormat() }
     var selectedPartitionIndex by remember { mutableStateOf<Int?>(null) }
 
     // Real Sharia Maqashid Partition Calculation from actual journal entries & budget allocations
@@ -86,79 +87,91 @@ fun BudgetCategoryAllocationChart(
     val secondaryColor = androidx.compose.material3.MaterialTheme.colorScheme.secondary
     val errorColor = androidx.compose.material3.MaterialTheme.colorScheme.error
     val partitions = remember(budgetCategories, journalEntries, primaryColor, secondaryColor, errorColor) {
-        val expenseEntries = journalEntries.filter { it.transactionType == "EXPENSE" }
-
-        // 1. Dharuriyyat (Pokok: Makanan, Kesehatan, Rumah, Pendidikan)
         val dharuriyyatAccountIds = setOf("acc_living", "acc_food", "acc_health", "acc_education", "acc_home")
-        val dharuriyyatSpent = expenseEntries.sumOf { entry ->
-            entry.lines.filter { it.accountId in dharuriyyatAccountIds && it.debit > 0 }.sumOf { it.debit }
-        }
-
-        val dharuriyyatBudget = budgetCategories.filter {
-            it.accountId in dharuriyyatAccountIds ||
-            it.categoryName.contains("Pokok", ignoreCase = true) ||
-            it.categoryName.contains("Pangan", ignoreCase = true) ||
-            it.categoryName.contains("Hidup", ignoreCase = true) ||
-            it.categoryName.contains("Makan", ignoreCase = true) ||
-            it.categoryName.contains("Kesehatan", ignoreCase = true) ||
-            it.categoryName.contains("Pendidikan", ignoreCase = true) ||
-            it.categoryName.contains("Rumah", ignoreCase = true)
-        }.sumOf { it.monthlyLimit }
-
-        // 2. Hajiyyat (Penunjang: Transportasi, Utilitas, Komunikasi, Tagihan)
         val hajiyyatAccountIds = setOf("acc_transport", "acc_utility", "acc_utilities", "acc_bills", "acc_operational")
-        val hajiyyatSpent = expenseEntries.sumOf { entry ->
-            entry.lines.filter { it.accountId in hajiyyatAccountIds && it.debit > 0 }.sumOf { it.debit }
-        }
-
-        val hajiyyatBudget = budgetCategories.filter {
-            it.accountId in hajiyyatAccountIds ||
-            it.categoryName.contains("Transport", ignoreCase = true) ||
-            it.categoryName.contains("Listrik", ignoreCase = true) ||
-            it.categoryName.contains("Tagihan", ignoreCase = true) ||
-            it.categoryName.contains("Utilitas", ignoreCase = true) ||
-            it.categoryName.contains("Bensin", ignoreCase = true) ||
-            it.categoryName.contains("Pulsa", ignoreCase = true) ||
-            it.categoryName.contains("Operasional", ignoreCase = true)
-        }.sumOf { it.monthlyLimit }
-
-        // 3. Infaq Kasab & Tabungan Ibadah (Investasi Akhirat: Penyaluran ZISWAF & Sedekah)
         val infaqAccountIds = setOf("acc_vault", "acc_zakat_payable", "acc_disbursed", "acc_infaq_exp", "acc_charity", "acc_sedekah_extra")
-        val infaqSpent = journalEntries.sumOf { entry ->
-            entry.lines.filter { line ->
-                val isPayoutTx = entry.transactionType in listOf("DISBURSE", "SEDEKAH", "INFAQ_PAYOUT", "INFAQ_SEDEKAH", "ZAKAT")
-                val isExpenseRoundUp = entry.transactionType == "EXPENSE" && line.accountId in setOf("acc_disbursed", "acc_infaq_exp", "acc_charity") && line.debit > 0
-                (isPayoutTx && line.accountId in infaqAccountIds && line.debit > 0) || isExpenseRoundUp
-            }.sumOf { it.debit }
-        }
-
-        val infaqBudget = budgetCategories.filter {
-            it.accountId in infaqAccountIds ||
-            it.categoryName.contains("Infaq", ignoreCase = true) ||
-            it.categoryName.contains("Sedekah", ignoreCase = true) ||
-            it.categoryName.contains("Tabungan", ignoreCase = true) ||
-            it.categoryName.contains("Zakat", ignoreCase = true)
-        }.sumOf { it.monthlyLimit }
-
-        // 4. Tahsiniyyat (Pelengkap/Gaya Hidup Halal: Rekreasi, Hiburan, Belanja & kategori lain)
-        val knownMappedIds = dharuriyyatAccountIds + hajiyyatAccountIds + infaqAccountIds
+        val infaqExpenseIds = setOf("acc_disbursed", "acc_infaq_exp", "acc_charity")
         val tahsiniyyatAccountIds = setOf("acc_lifestyle", "acc_entertainment", "acc_hobby", "acc_shopping", "acc_other_exp")
-        val tahsiniyyatSpent = expenseEntries.sumOf { entry ->
-            entry.lines.filter {
-                it.debit > 0 && (it.accountId in tahsiniyyatAccountIds || it.accountId !in knownMappedIds)
-            }.sumOf { it.debit }
+        val knownMappedIds = dharuriyyatAccountIds + hajiyyatAccountIds + infaqAccountIds
+
+        var dharuriyyatSpent = 0.0
+        var hajiyyatSpent = 0.0
+        var infaqSpent = 0.0
+        var tahsiniyyatSpent = 0.0
+
+        for (entry in journalEntries) {
+            val txType = entry.transactionType
+            val isExpense = txType == "EXPENSE"
+            val isPayoutTx = txType == "DISBURSE" || txType == "SEDEKAH" || txType == "INFAQ_PAYOUT" || txType == "INFAQ_SEDEKAH" || txType == "ZAKAT"
+            if (!isExpense && !isPayoutTx) continue
+
+            for (line in entry.lines) {
+                if (line.debit <= 0.0) continue
+                val accId = line.accountId
+                if (isExpense) {
+                    when {
+                        accId in dharuriyyatAccountIds -> dharuriyyatSpent += line.debit
+                        accId in hajiyyatAccountIds -> hajiyyatSpent += line.debit
+                        accId in tahsiniyyatAccountIds || accId !in knownMappedIds -> tahsiniyyatSpent += line.debit
+                    }
+                }
+                val isExpenseRoundUp = isExpense && accId in infaqExpenseIds
+                if ((isPayoutTx && accId in infaqAccountIds) || isExpenseRoundUp) {
+                    infaqSpent += line.debit
+                }
+            }
         }
 
-        val tahsiniyyatBudget = budgetCategories.filter {
-            it.accountId in tahsiniyyatAccountIds ||
-            it.categoryName.contains("Gaya Hidup", ignoreCase = true) ||
-            it.categoryName.contains("Hiburan", ignoreCase = true) ||
-            it.categoryName.contains("Belanja", ignoreCase = true) ||
-            it.categoryName.contains("Hobi", ignoreCase = true) ||
-            it.categoryName.contains("Pelengkap", ignoreCase = true) ||
-            it.categoryName.contains("Lainnya", ignoreCase = true) ||
-            it.categoryName.contains("Rekreasi", ignoreCase = true)
-        }.sumOf { it.monthlyLimit }
+        var dharuriyyatBudget = 0.0
+        var hajiyyatBudget = 0.0
+        var infaqBudget = 0.0
+        var tahsiniyyatBudget = 0.0
+
+        for (budget in budgetCategories) {
+            val accId = budget.accountId
+            val name = budget.categoryName
+            if (accId in dharuriyyatAccountIds ||
+                name.contains("Pokok", ignoreCase = true) ||
+                name.contains("Pangan", ignoreCase = true) ||
+                name.contains("Hidup", ignoreCase = true) ||
+                name.contains("Makan", ignoreCase = true) ||
+                name.contains("Kesehatan", ignoreCase = true) ||
+                name.contains("Pendidikan", ignoreCase = true) ||
+                name.contains("Rumah", ignoreCase = true)
+            ) {
+                dharuriyyatBudget += budget.monthlyLimit
+            }
+            if (accId in hajiyyatAccountIds ||
+                name.contains("Transport", ignoreCase = true) ||
+                name.contains("Listrik", ignoreCase = true) ||
+                name.contains("Tagihan", ignoreCase = true) ||
+                name.contains("Utilitas", ignoreCase = true) ||
+                name.contains("Bensin", ignoreCase = true) ||
+                name.contains("Pulsa", ignoreCase = true) ||
+                name.contains("Operasional", ignoreCase = true)
+            ) {
+                hajiyyatBudget += budget.monthlyLimit
+            }
+            if (accId in infaqAccountIds ||
+                name.contains("Infaq", ignoreCase = true) ||
+                name.contains("Sedekah", ignoreCase = true) ||
+                name.contains("Tabungan", ignoreCase = true) ||
+                name.contains("Zakat", ignoreCase = true)
+            ) {
+                infaqBudget += budget.monthlyLimit
+            }
+            if (accId in tahsiniyyatAccountIds ||
+                name.contains("Gaya Hidup", ignoreCase = true) ||
+                name.contains("Hiburan", ignoreCase = true) ||
+                name.contains("Belanja", ignoreCase = true) ||
+                name.contains("Hobi", ignoreCase = true) ||
+                name.contains("Pelengkap", ignoreCase = true) ||
+                name.contains("Lainnya", ignoreCase = true) ||
+                name.contains("Rekreasi", ignoreCase = true)
+            ) {
+                tahsiniyyatBudget += budget.monthlyLimit
+            }
+        }
 
         listOf(
             PartitionSummary(

@@ -1,7 +1,8 @@
 package com.example.core.security
 
+import androidx.compose.runtime.Immutable
+import com.example.core.util.AmanahFormatters
 import java.security.MessageDigest
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -19,6 +20,7 @@ enum class SecurityEventType {
     SECURITY_QUESTION_RESET
 }
 
+@Immutable
 data class SecurityLogEntry(
     val id: String = UUID.randomUUID().toString(),
     val timestamp: Long = System.currentTimeMillis(),
@@ -27,10 +29,7 @@ data class SecurityLogEntry(
     val isWarning: Boolean = false
 ) {
     val formattedTime: String
-        get() {
-            val sdf = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale("id", "ID"))
-            return sdf.format(Date(timestamp))
-        }
+        get() = AmanahFormatters.formatDateTimeSlash(Date(timestamp))
 }
 
 enum class AutoLockInterval(val seconds: Int, val label: String) {
@@ -41,6 +40,7 @@ enum class AutoLockInterval(val seconds: Int, val label: String) {
     NEVER(-1, "Jangan Pernah Kunci Otomatis")
 }
 
+@Immutable
 data class SecurityConfig(
     val isPinEnabled: Boolean = false,
     val pinHash: String = "", // SHA-256 hash

@@ -30,8 +30,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
@@ -54,7 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,9 +77,8 @@ import com.example.core.accounting.JournalEntry
 import com.example.core.state.AmanahLedgerViewModel
 import com.example.presentation.components.ExperimentalBadge
 import com.example.presentation.components.ExperimentalNoticeCard
+import com.example.core.util.AmanahFormatters
 import java.io.File
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,20 +90,13 @@ fun ReceiptArchiveScreen(
     onEditTransaction: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedTypeFilter by remember { mutableStateOf("SEMUA") }
     var selectedPreviewEntry by remember { mutableStateOf<JournalEntry?>(null) }
 
-    val rupiahFormat = remember {
-        NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply {
-            maximumFractionDigits = 0
-        }
-    }
-    val dateFormat = remember {
-        SimpleDateFormat("dd MMMM yyyy", Locale("id", "ID"))
-    }
+    val rupiahFormat = AmanahFormatters.currencyFormat()
 
     // Ambil semua transaksi yang memiliki bukti kuitansi/struk
     val entriesWithReceipts = remember(uiState.journalEntries) {
@@ -339,7 +331,7 @@ fun ReceiptArchiveScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
-                                Icons.Default.ReceiptLong,
+                                Icons.AutoMirrored.Filled.ReceiptLong,
                                 contentDescription = null,
                                 modifier = Modifier.size(48.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -418,7 +410,7 @@ fun ReceiptArchiveScreen(
                                         }
                                     } else {
                                         Icon(
-                                            Icons.Default.ReceiptLong,
+                                            Icons.AutoMirrored.Filled.ReceiptLong,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(36.dp)
@@ -507,7 +499,7 @@ fun ReceiptArchiveScreen(
                                         )
                                         Text(" • ", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(
-                                            text = dateFormat.format(entry.gregorianDate),
+                                            text = AmanahFormatters.formatDateLong(entry.gregorianDate),
                                             fontSize = 10.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -630,7 +622,7 @@ fun ReceiptArchiveScreen(
                                 fontSize = 16.sp
                             )
                             Text(
-                                text = "Ref: ${receipt?.referenceNumber ?: entry.id} • ${dateFormat.format(entry.gregorianDate)}",
+                                text = "Ref: ${receipt?.referenceNumber ?: entry.id} • ${AmanahFormatters.formatDateLong(entry.gregorianDate)}",
                                 color = androidx.compose.ui.graphics.Color.LightGray,
                                 fontSize = 11.sp
                             )

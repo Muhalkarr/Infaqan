@@ -2,6 +2,7 @@ package com.example.core.auth
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -33,6 +34,7 @@ enum class AuthStatus {
     ERROR
 }
 
+@Immutable
 data class AmanahUserProfile(
     val uid: String = "",
     val displayName: String = "Hamba Allah",
@@ -42,6 +44,7 @@ data class AmanahUserProfile(
     val isCloudConnected: Boolean = false
 )
 
+@Immutable
 data class AmanahAuthState(
     val status: AuthStatus = AuthStatus.UNAUTHENTICATED,
     val user: AmanahUserProfile = AmanahUserProfile(),
@@ -49,11 +52,36 @@ data class AmanahAuthState(
     val isSuccessFeedback: Boolean = false
 )
 
+@Immutable
+data class FirebaseEmailVerificationStatus(
+    val email: String = "",
+    val isSignedIn: Boolean = false,
+    val isEmailVerified: Boolean = false,
+    val isFreshlyVerifiedInSession: Boolean = false,
+    val needsVerificationEmail: Boolean = false
+)
+
 class AmanahAuthManager(private val context: Context) {
     private val appContext: Context = context.applicationContext
 
+    @Volatile
+    private var freshlyVerifiedRecoveryEmail: String? = null
+
     companion object {
         private const val TAG = "AmanahAuthManager"
+
+        fun isValidRecoveryEmailFormat(email: String): Boolean {
+            val trimmed = email.trim()
+            val atIdx = trimmed.indexOf('@')
+            val dotIdx = trimmed.lastIndexOf('.')
+            return trimmed.isNotEmpty() && atIdx > 0 && dotIdx > atIdx + 1 && dotIdx < trimmed.length - 1
+        }
+
+        fun matchesLinkedOwnerEmail(requestedEmail: String, linkedOwnerEmail: String?): Boolean {
+            val owner = linkedOwnerEmail?.trim().orEmpty()
+            if (owner.isEmpty()) return true
+            return owner.equals(requestedEmail.trim(), ignoreCase = true)
+        }
     }
 
     private val firebaseAuth: FirebaseAuth? by lazy {
@@ -268,11 +296,235 @@ class AmanahAuthManager(private val context: Context) {
         }
     }
 
+    fun getLinkedFirebaseEmail(): String? {
+        return try {
+            firebaseAuth?.currentUser?.takeIf { !it.isAnonymous }?.email?.takeIf { it.isNotBlank() }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun isEmailFreshlyVerifiedForRecovery(email: String): Boolean {
+        val verified = freshlyVerifiedRecoveryEmail ?: return false
+        val currentUser = try {
+            firebaseAuth?.currentUser
+        } catch (_: Throwable) {
+            null
+        }
+        return verified.equals(email.trim(), ignoreCase = true) &&
+            currentUser != null &&
+            !currentUser.isAnonymous &&
+            currentUser.isEmailVerified
+    }
+
+    fun clearRecoveryVerification() {
+        freshlyVerifiedRecoveryEmail = null
+    }
+
+    /**
+     * Verifies user credentials via Firebase Authentication (Email/Password) and checks server-side email verification.
+     */
+    suspend fun verifyEmailPasswordForRecovery(
+        email: String,
+        password: String
+    ): Result<FirebaseEmailVerificationStatus> = withContext(Dispatchers.IO) {
+        val auth = firebaseAuth ?: return@withContext Result.failure(
+            IllegalStateException("Firebase Authentication tidak tersedia.")
+        )
+        val trimmedEmail = email.trim()
+        if (!isValidRecoveryEmailFormat(trimmedEmail)) {
+            return@withContext Result.failure(IllegalArgumentException("Format email tidak valid."))
+        }
+        if (password.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Kata sandi akun wajib diisi."))
+        }
+
+        val linkedOwner = auth.currentUser?.takeIf { !it.isAnonymous }?.email
+        if (!matchesLinkedOwnerEmail(trimmedEmail, linkedOwner)) {
+            return@withContext Result.failure(
+                SecurityException("Email harus cocok dengan akun Firebase tertaut ($linkedOwner).")
+            )
+        }
+
+        try {
+            val authResult = auth.signInWithEmailAndPassword(trimmedEmail, password).await()
+            val user = authResult.user ?: return@withContext Result.failure(
+                IllegalStateException("Akun Firebase tidak ditemukan.")
+            )
+            user.reload().await()
+            val profile = mapFirebaseUser(user)
+            _authState.value = AmanahAuthState(
+                status = AuthStatus.AUTHENTICATED,
+                user = profile,
+                isSuccessFeedback = true
+            )
+            val verified = user.isEmailVerified
+            val resolvedEmail = user.email ?: trimmedEmail
+            freshlyVerifiedRecoveryEmail = if (verified) resolvedEmail else null
+            Result.success(
+                FirebaseEmailVerificationStatus(
+                    email = resolvedEmail,
+                    isSignedIn = true,
+                    isEmailVerified = verified,
+                    isFreshlyVerifiedInSession = verified,
+                    needsVerificationEmail = !verified
+                )
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "Email recovery sign-in failed: ${e.message}")
+            Result.failure(
+                IllegalStateException(
+                    e.localizedMessage ?: "Gagal memverifikasi akun email dengan Firebase."
+                )
+            )
+        }
+    }
+
+    /**
+     * Sends a Firebase Auth email verification link to the currently authenticated user.
+     */
+    suspend fun sendRecoveryVerificationEmail(): Result<String> = withContext(Dispatchers.IO) {
+        val user = firebaseAuth?.currentUser?.takeIf { !it.isAnonymous }
+            ?: return@withContext Result.failure(
+                IllegalStateException("Masuk dengan akun email atau Google terlebih dahulu untuk mengirim verifikasi.")
+            )
+        val targetEmail = user.email ?: return@withContext Result.failure(
+            IllegalStateException("Email akun Firebase tidak tersedia.")
+        )
+        try {
+            user.sendEmailVerification().await()
+            Result.success(targetEmail)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "sendEmailVerification failed: ${e.message}")
+            Result.failure(
+                IllegalStateException(
+                    e.localizedMessage ?: "Gagal mengirim email verifikasi Firebase."
+                )
+            )
+        }
+    }
+
+    /**
+     * Reloads the Firebase user profile from the server and confirms email verification status.
+     */
+    suspend fun reloadRecoveryVerificationStatus(): Result<FirebaseEmailVerificationStatus> = withContext(Dispatchers.IO) {
+        val user = firebaseAuth?.currentUser?.takeIf { !it.isAnonymous }
+            ?: return@withContext Result.failure(
+                IllegalStateException("Belum ada sesi Firebase Auth aktif.")
+            )
+        try {
+            user.reload().await()
+            val resolvedEmail = user.email ?: ""
+            val verified = user.isEmailVerified
+            if (verified && resolvedEmail.isNotBlank()) {
+                freshlyVerifiedRecoveryEmail = resolvedEmail
+            }
+            Result.success(
+                FirebaseEmailVerificationStatus(
+                    email = resolvedEmail,
+                    isSignedIn = true,
+                    isEmailVerified = verified,
+                    isFreshlyVerifiedInSession = verified && resolvedEmail.isNotBlank(),
+                    needsVerificationEmail = !verified
+                )
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "reloadRecoveryVerificationStatus failed: ${e.message}")
+            Result.failure(
+                IllegalStateException(
+                    e.localizedMessage ?: "Gagal memeriksa status verifikasi email di server Firebase."
+                )
+            )
+        }
+    }
+
+    /**
+     * Sends a Firebase password reset email to help the user regain access to their email account.
+     */
+    suspend fun sendFirebasePasswordResetEmail(email: String): Result<String> = withContext(Dispatchers.IO) {
+        val auth = firebaseAuth ?: return@withContext Result.failure(
+            IllegalStateException("Firebase Authentication tidak tersedia.")
+        )
+        val trimmedEmail = email.trim()
+        if (!isValidRecoveryEmailFormat(trimmedEmail)) {
+            return@withContext Result.failure(IllegalArgumentException("Masukkan alamat email yang valid."))
+        }
+        val linkedOwner = auth.currentUser?.takeIf { !it.isAnonymous }?.email
+        if (!matchesLinkedOwnerEmail(trimmedEmail, linkedOwner)) {
+            return@withContext Result.failure(
+                SecurityException("Email harus cocok dengan akun pemilik tertaut ($linkedOwner).")
+            )
+        }
+        try {
+            auth.sendPasswordResetEmail(trimmedEmail).await()
+            Result.success(trimmedEmail)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "sendPasswordResetEmail failed: ${e.message}")
+            Result.failure(
+                IllegalStateException(
+                    e.localizedMessage ?: "Gagal mengirim email reset sandi Firebase."
+                )
+            )
+        }
+    }
+
+    /**
+     * Interactively re-authenticates via Google Sign-In (CredentialManager + FirebaseAuth) and confirms email ownership.
+     */
+    suspend fun verifyGoogleAccountForRecovery(
+        activityContext: Context
+    ): Result<FirebaseEmailVerificationStatus> = withContext(Dispatchers.IO) {
+        val expectedOwnerEmail = getLinkedFirebaseEmail()
+        val result = signInWithGoogleCredential(activityContext)
+        result.fold(
+            onSuccess = { profile ->
+                if (!matchesLinkedOwnerEmail(profile.email, expectedOwnerEmail)) {
+                    freshlyVerifiedRecoveryEmail = null
+                    Result.failure(
+                        SecurityException("Akun Google (${profile.email}) berbeda dari akun pemilik ($expectedOwnerEmail).")
+                    )
+                } else {
+                    val user = firebaseAuth?.currentUser
+                    try {
+                        user?.reload()?.await()
+                    } catch (_: Exception) {
+                    }
+                    val verified = user?.isEmailVerified == true
+                    if (verified && profile.email.isNotBlank()) {
+                        freshlyVerifiedRecoveryEmail = profile.email
+                    }
+                    Result.success(
+                        FirebaseEmailVerificationStatus(
+                            email = profile.email,
+                            isSignedIn = true,
+                            isEmailVerified = verified,
+                            isFreshlyVerifiedInSession = verified,
+                            needsVerificationEmail = !verified
+                        )
+                    )
+                }
+            },
+            onFailure = { err ->
+                Result.failure(err)
+            }
+        )
+    }
+
     suspend fun continueAsGuest() {
+        clearRecoveryVerification()
         _authState.value = createGuestAuthState()
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO + NonCancellable) {
+        clearRecoveryVerification()
         try {
             firebaseAuth?.signOut()
         } catch (e: Exception) {

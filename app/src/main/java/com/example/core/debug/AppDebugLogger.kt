@@ -2,6 +2,8 @@ package com.example.core.debug
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.runtime.Immutable
+import com.example.core.util.AmanahFormatters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,9 +15,7 @@ import java.io.File
 import java.io.FileWriter
 import java.io.PrintWriter
 import java.io.StringWriter
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import java.util.concurrent.ConcurrentLinkedQueue
 
 enum class DebugLogLevel(val label: String) {
@@ -27,6 +27,7 @@ enum class DebugLogLevel(val label: String) {
     CRASH("FATAL")
 }
 
+@Immutable
 data class DebugLogEntry(
     val id: Long,
     val timestamp: Long = System.currentTimeMillis(),
@@ -47,7 +48,6 @@ object AppDebugLogger {
     private const val LOG_FILE_NAME = "amanah_terminal.log"
     private const val MAX_LOG_FILE_BYTES = 2 * 1024 * 1024 // 2 MB
 
-    private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault())
     private val logQueue = ConcurrentLinkedQueue<DebugLogEntry>()
     private var appContext: Context? = null
     private val ioScope = CoroutineScope(Dispatchers.IO)
@@ -157,9 +157,7 @@ object AppDebugLogger {
 
     fun log(level: DebugLogLevel, tag: String, message: String, tr: Throwable? = null) {
         val now = System.currentTimeMillis()
-        val formattedTime = synchronized(timeFormat) {
-            timeFormat.format(Date(now))
-        }
+        val formattedTime = AmanahFormatters.formatTimeHmsMillis(Date(now))
 
         val stackTrace = tr?.let {
             val sw = StringWriter()
@@ -236,7 +234,7 @@ object AppDebugLogger {
         val builder = StringBuilder()
         val list = logQueue.toList()
         builder.append("=== AMANAH LEDGER SYSTEM TERMINAL LOGS (${list.size} BARIS) ===\n")
-        builder.append("Waktu Ekspor: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())}\n")
+        builder.append("Waktu Ekspor: ${AmanahFormatters.formatIsoTimestamp(Date())}\n")
         builder.append("------------------------------------------------------------------\n")
         for (entry in list) {
             builder.append(entry.toTerminalString()).append("\n")

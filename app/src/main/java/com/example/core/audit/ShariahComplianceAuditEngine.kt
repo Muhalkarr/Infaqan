@@ -1,5 +1,6 @@
 package com.example.core.audit
 
+import androidx.compose.runtime.Immutable
 import com.example.core.accounting.JournalEntry
 import com.example.core.calendar.HijriCalendarEngine
 import com.example.core.state.AmanahLedgerUiState
@@ -14,6 +15,7 @@ enum class ShariahAuditStatus {
     SYUBHAT
 }
 
+@Immutable
 data class AuditedTransactionItem(
     val entryId: String,
     val date: Date,
@@ -24,6 +26,7 @@ data class AuditedTransactionItem(
     val recommendedAction: String
 )
 
+@Immutable
 data class ShariahAuditSummary(
     val totalTransactionsAudited: Int,
     val compliantCount: Int,

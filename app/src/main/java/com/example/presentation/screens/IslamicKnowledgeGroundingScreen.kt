@@ -6,10 +6,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,24 +22,29 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Balance
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Verified
@@ -51,21 +59,26 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
+import com.example.ui.theme.AmanahAdaptiveContentPane
+import com.example.ui.theme.AmanahWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,8 +91,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import com.example.core.grounding.FiqhBookmarkStore
+import com.example.presentation.components.UnifiedFiqhBookmarksSheet
+import com.example.presentation.screens.grounding.FatwaEncyclopediaTab
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -105,10 +124,11 @@ import com.example.core.accounting.AccountCategory
 import com.example.core.grounding.CustomGroundedRuling
 import com.example.core.grounding.CustomRulingRepository
 import com.example.core.grounding.FatwaConsultationMessage
+import com.example.core.grounding.FinancialInsightsDatabase
 import com.example.core.grounding.GeminiFatwaRagService
+import com.example.core.grounding.QawaidAndIjmaDatabase
+import com.example.core.util.AmanahFormatters
 import kotlinx.coroutines.launch
-import java.text.NumberFormat
-import java.util.Locale
 
 data class GroundedRuling(
     val id: String,
@@ -149,13 +169,27 @@ fun IslamicKnowledgeGroundingScreen(
     onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = AmanahFormatters.numberFormat()
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0: Ensiklopedia Fatwa, 1: Verifikator Hitung Zakat
+    val context = LocalContext.current
+    var selectedTab by remember { mutableIntStateOf(0) } // 0: Ensiklopedia, 1: Al-Qur'an, 2: Hadits, 3: Qawa'id, 4: Pustaka, 5: Glosarium, 6: Hisab Zakat, 7: Fatwa AI, 8: Kuis Fiqih
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategoryFilter by remember { mutableStateOf<String?>(null) }
+    var showBookmarksSheet by remember { mutableStateOf(false) }
+    var bookmarkRefreshTick by remember { mutableIntStateOf(0) }
+    val savedBookmarkCount = remember(bookmarkRefreshTick, selectedTab, showBookmarksSheet) {
+        (FiqhBookmarkStore.loadBookmarks(context) + FiqhBookmarkStore.loadNotes(context).keys).size
+    }
+
+    if (showBookmarksSheet) {
+        UnifiedFiqhBookmarksSheet(
+            onDismiss = { showBookmarksSheet = false },
+            onJumpToTab = { tabIdx -> selectedTab = tabIdx },
+            onChanged = { bookmarkRefreshTick++ }
+        )
+    }
 
     // Knowledge database grounded in DSN-MUI & BAZNAS
     val rulingsDatabase = remember {
@@ -328,7 +362,7 @@ fun IslamicKnowledgeGroundingScreen(
                 dalilArabic = "كُلُوا مِن ثَمَرِهِ إِذَا أَثْمَرَ وَآتُوا حَقَّهُ يَوْمَ حَصَادِهِ ۖ وَلَا تُسْرِفُوا... فِيمَا سَقَتِ السَّمَاءُ وَالْعُيُونُ أَوْ كَانَ عَثَرِيًّا الْعُشْرُ، وَمَا سُقِيَ بِالنَّضْحِ نِصْفُ الْعُشْرِ",
                 dalilTranslation = "'Makanlah dari buahnya apabila ia berbuah dan berikanlah haknya (zakatnya) pada hari memetik hasilnya...' (QS. Al-An'am: 141). Rasulullah SAW bersabda: 'Pada tanaman yang diairi oleh air hujan, mata air, atau air resapan tanah padanya wajib sepersepuluh (10%), dan pada tanaman yang diairi dengan penyiraman berbiaya padanya wajib setengah dari sepersepuluh (5%).' — HR. Bukhari (No. 1483)."
             )
-        )
+        ) + FinancialInsightsDatabase.extraGroundedRulings
     }
 
     // Comprehensive Financial Literature Database
@@ -484,7 +518,7 @@ fun IslamicKnowledgeGroundingScreen(
                 practicalImplementation = "Diterapkan pada indikator rasio likuiditas kas, pemantauan saldo riil kantong dompet, dan evaluasi portofolio tabungan bebas riba.",
                 referenceCitation = "Ekonomi Mikro & Makro Islam, PT RajaGrafindo Persada, Jakarta."
             )
-        )
+        ) + FinancialInsightsDatabase.extraFinancialLiterature
     }
 
     // State for Literature Tab
@@ -505,9 +539,8 @@ fun IslamicKnowledgeGroundingScreen(
         }
     }
 
-    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val customRulingsList by CustomRulingRepository.customRulingsState.collectAsState()
+    val customRulingsList by CustomRulingRepository.customRulingsState.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         CustomRulingRepository.loadAll(context)
@@ -618,9 +651,12 @@ fun IslamicKnowledgeGroundingScreen(
     LaunchedEffect(selectedTab) {
         val tabName = when (selectedTab) {
             0 -> "Ensiklopedia Fatwa & Dalil"
-            1 -> "Pustaka Tata Kelola Keuangan"
-            2 -> "Verifikator Hisab Zakat & Rikaz"
-            else -> "Konsultasi Fatwa AI (RAG)"
+            1 -> "Ayat Al-Qur'an Keuangan & Asbabun Nuzul"
+            2 -> "Sunnah & Hadits Shahih Muamalah"
+            3 -> "Pustaka Tata Kelola Keuangan"
+            4 -> "Verifikator Hisab Zakat & Rikaz"
+            5 -> "Konsultasi Fatwa AI (RAG)"
+            else -> "Kartu Hafalan & Kuis Fiqih"
         }
         AppDebugLogger.logUserAction(
             "Fatwa & Zakat Grounding",
@@ -700,6 +736,24 @@ fun IslamicKnowledgeGroundingScreen(
                 },
                 actions = {
                     IconButton(
+                        onClick = { showBookmarksSheet = true },
+                        modifier = Modifier.testTag("islamic_grounding_unified_bookmarks_button")
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (savedBookmarkCount > 0) {
+                                    Badge { Text("$savedBookmarkCount") }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bookmark,
+                                contentDescription = "Penanda & Catatan Belajar Terpadu",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    IconButton(
                         onClick = onOpenDrawer,
                         modifier = Modifier.testTag("islamic_grounding_sidebar_burger_button")
                     ) {
@@ -713,247 +767,54 @@ fun IslamicKnowledgeGroundingScreen(
             )
         }
     ) { paddingValues ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // Tab Selector (4 Tabs)
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.primary,
-                indicator = { tabPositions ->
-                    TabRowDefaults.SecondaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                        color = MaterialTheme.colorScheme.primary,
-                        height = 3.dp
+            val windowClass = AmanahWindowSizeClass.fromWidthDp(maxWidth.value)
+            val isTwoPane = windowClass.shouldUseNavigationRail
+            val fiqhTabMetadata = listOf(
+                Triple(0, "Ensiklopedia", Icons.Default.Gavel to "fiqh_tab_ensiklopedia"),
+                Triple(1, "Al-Qur'an", Icons.AutoMirrored.Filled.MenuBook to "fiqh_tab_quran"),
+                Triple(2, "Hadits", Icons.AutoMirrored.Filled.LibraryBooks to "fiqh_tab_hadith"),
+                Triple(3, "Qawa'id", Icons.Default.Balance to "fiqh_tab_qawaid"),
+                Triple(4, "Pustaka", Icons.Default.Bookmark to "fiqh_tab_pustaka"),
+                Triple(5, "Glosarium", Icons.AutoMirrored.Filled.FactCheck to "fiqh_tab_glossary"),
+                Triple(6, "Hisab Zakat", Icons.Default.Calculate to "fiqh_tab_hisab"),
+                Triple(7, "Fatwa AI", Icons.Default.AutoAwesome to "fiqh_tab_ai"),
+                Triple(8, "Kuis Fiqih", Icons.Default.Quiz to "fiqh_tab_quiz")
+            )
+
+            val fiqhDetailContent: @Composable () -> Unit = {
+                if (selectedTab == 0) {
+                    FatwaEncyclopediaTab(
+                        searchQuery = searchQuery,
+                        onSearchQueryChange = { searchQuery = it },
+                        selectedCategoryFilter = selectedCategoryFilter,
+                        onSelectCategoryFilter = { selectedCategoryFilter = it },
+                        filteredRulings = filteredRulings,
+                        customRulingsList = customRulingsList,
+                        onAddCustomRuling = {
+                            editingCustomRuling = null
+                            showAddCustomRulingDialog = true
+                        },
+                        onEditCustomRuling = { custom ->
+                            editingCustomRuling = custom
+                            showAddCustomRulingDialog = true
+                        }
                     )
-                }
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        selectedTab = 0
-                    },
-                    selectedContentColor = MaterialTheme.colorScheme.primary,
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    text = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Text("Ensiklopedia", fontSize = 11.sp, fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        selectedTab = 1
-                    },
-                    selectedContentColor = MaterialTheme.colorScheme.primary,
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    text = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Default.Bookmark, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Text("Pustaka", fontSize = 11.sp, fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    }
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        selectedTab = 2
-                    },
-                    selectedContentColor = MaterialTheme.colorScheme.primary,
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    text = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Text("Hisab Zakat", fontSize = 11.sp, fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    }
-                )
-                Tab(
-                    selected = selectedTab == 3,
-                    onClick = {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        selectedTab = 3
-                    },
-                    selectedContentColor = MaterialTheme.colorScheme.primary,
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    text = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Text("Fatwa AI", fontSize = 11.sp, fontWeight = if (selectedTab == 3) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    }
-                )
-            }
-
-            if (selectedTab == 0) {
-                // TAB 0: Grounded Ruling Search & Encyclopedia
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    item { Spacer(modifier = Modifier.height(8.dp)) }
-
-                    // Add Custom Ruling Banner
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Tambah Sumber Fatwa Mandiri",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = "Dapati fatwa atau ketentuan baru? Tambahkan lengkap dengan teks Arab dan nomor rujukan.",
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Button(
-                                    onClick = {
-                                        editingCustomRuling = null
-                                        showAddCustomRulingDialog = true
-                                    },
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    modifier = Modifier.testTag("add_custom_ruling_btn")
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Tambah", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-
-                    // Search input
-                    item {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Cari hukum (contoh: rikaz 20%, zakat emas, bunga bank)...", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Search, contentDescription = "Cari", tint = MaterialTheme.colorScheme.primary)
-                            },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Hapus", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("grounding_search_field")
-                        )
-                    }
-
-                    // Category Chips
-                    item {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val categories = listOf(
-                                null to "Semua Rujukan",
-                                "ZAKAT" to "Zakat & Rikaz 20%",
-                                "TATA_KELOLA" to "Tata Kelola & Pembukuan",
-                                "RIBA_DAN_HUTANG" to "Riba & Qardh",
-                                "INVESTASI" to "Investasi Syariah",
-                                "ISRAF_KONSUMSI" to "Israf & Belanja",
-                                "SYUBHAT" to "Penyucian Harta"
-                            )
-
-                            items(categories, key = { it.second }) { (key, label) ->
-                                val isSelected = selectedCategoryFilter == key
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = {
-                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                        selectedCategoryFilter = if (isSelected) null else key
-                                    },
-                                    label = { Text(label, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                                        selectedLabelColor = MaterialTheme.colorScheme.primary,
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    shape = RoundedCornerShape(8.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Results list
-                    items(filteredRulings, key = { it.id }) { ruling ->
-                        GroundedRulingCard(
-                            ruling = ruling,
-                            onEdit = if (ruling.isCustomUserRuling) {
-                                {
-                                    val custom = customRulingsList.find { it.id == ruling.id }
-                                    editingCustomRuling = custom
-                                    showAddCustomRulingDialog = true
-                                }
-                            } else null,
-                            onDelete = if (ruling.isCustomUserRuling) {
-                                {
-                                    CustomRulingRepository.delete(context, ruling.id)
-                                    Toast.makeText(context, "Ketentuan fatwa berhasil dihapus", Toast.LENGTH_SHORT).show()
-                                }
-                            } else null
-                        )
-                    }
-
-                    item { Spacer(modifier = Modifier.height(24.dp)) }
-                }
-            } else if (selectedTab == 1) {
-                // TAB 1: Pustaka Tata Kelola Keuangan Syariah & Artikel Berdalil
+                } else if (selectedTab == 1) {
+                // TAB 1: Khusus Semua Ayat Al-Qur'an Keuangan, Asbabun Nuzul & Tafsir Lengkap
+                QuranFinanceVersesTab()
+            } else if (selectedTab == 2) {
+                // TAB 2: Khusus Hadits Shahih Muamalah, Sanad, Asbabul Wurud & Syarah Lengkap
+                HadithFinanceTab()
+            } else if (selectedTab == 3) {
+                // TAB 3: Khusus Qawa'id Fiqhiyyah & Ijma' Ulama
+                QawaidFiqhiyyahTab()
+            } else if (selectedTab == 4) {
+                // TAB 4: Pustaka Tata Kelola Keuangan Syariah, Regulasi & Literasi Modern
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -989,13 +850,13 @@ fun IslamicKnowledgeGroundingScreen(
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = "Pustaka Tata Kelola Keuangan Syariah",
+                                        text = "Pustaka Keuangan Syariah & Modern (${literatureDatabase.size} Sumber)",
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Artikel rujukan lengkap berdalil teks Arab, terjemahan, dan rujukan kitab klasik hingga fatwa resmi DSN-MUI & Kemenag.",
+                                        text = "Kitab klasik, regulasi resmi (DSN-MUI, Kemenag, UU, KHES, AAOIFI, IFSB, OIC), serta literasi perencanaan keuangan keluarga (OJK, CFP, Behavioral Finance).",
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.secondary,
                                         lineHeight = 15.sp
@@ -1077,8 +938,11 @@ fun IslamicKnowledgeGroundingScreen(
 
                     item { Spacer(modifier = Modifier.height(24.dp)) }
                 }
-            } else if (selectedTab == 2) {
-                // TAB 2: Grounded Zakat & Rikaz Verification Engine with Live Balance Auto-fill
+            } else if (selectedTab == 5) {
+                // TAB 5: Glosarium Akad Syariah & Rasio Kesehatan Keuangan Modern
+                FinancialInsightsGlossaryTab()
+            } else if (selectedTab == 6) {
+                // TAB 6: Grounded Zakat & Rikaz Verification Engine with Live Balance Auto-fill
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1106,7 +970,7 @@ fun IslamicKnowledgeGroundingScreen(
                                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.FactCheck, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 }
                                 Column {
                                     Text(
@@ -1440,8 +1304,8 @@ fun IslamicKnowledgeGroundingScreen(
 
                     item { Spacer(modifier = Modifier.height(24.dp)) }
                 }
-            } else if (selectedTab == 3) {
-                // TAB 3: Konsultasi Fatwa Syariah AI (RAG Grounding)
+            } else if (selectedTab == 7) {
+                // TAB 7: Konsultasi Fatwa Syariah AI (RAG Grounding)
                 FatwaAiConsultationTab(
                     context = context,
                     messages = consultationMessages,
@@ -1460,20 +1324,34 @@ fun IslamicKnowledgeGroundingScreen(
                             isConsultingAi = true
                             coroutineScope.launch {
                                 try {
+                                    val expandedRulings = combinedRulings.map {
+                                        it.title to "${it.authority} (${it.referenceNumber}): ${it.summary}\n${it.detailedRuling}\n${it.dalilArabic ?: ""} ${it.dalilTranslation ?: ""}"
+                                    } + QawaidAndIjmaDatabase.allEntries.map { q ->
+                                        "Kaidah: ${q.title}" to "${q.sourceType.label} (${q.originBasis}): ${q.translationId}\n${q.detailedExplanation}\nAplikasi: ${q.financialApplication}"
+                                    }
+                                    val expandedLiterature = literatureDatabase.map {
+                                        it.title to "${it.era} (${it.author}): ${it.corePrinciple}\n${it.detailedSummary}\n${it.practicalImplementation ?: ""}\n${it.referenceCitation}"
+                                    } + FinancialInsightsDatabase.allGlossaryEntries.map { g ->
+                                        "Istilah: ${g.term}" to "${g.category.label} (${g.referenceSource}): ${g.shortDefinition}\n${g.detailedExplanation}${if (!g.formulaOrIndicator.isNullOrBlank()) "\nRumus: ${g.formulaOrIndicator}" else ""}"
+                                    }
                                     val result = GeminiFatwaRagService.consultFatwa(
                                         context = context,
                                         userQuery = query.trim(),
-                                        rulingsDatabase = combinedRulings.map { it.title to "${it.authority} (${it.referenceNumber}): ${it.summary}\n${it.detailedRuling}\n${it.dalilArabic ?: ""} ${it.dalilTranslation ?: ""}" },
-                                        literatureDatabase = literatureDatabase.map { it.title to "${it.era} (${it.author}): ${it.corePrinciple}\n${it.detailedSummary}\n${it.practicalImplementation ?: ""}\n${it.referenceCitation}" }
+                                        rulingsDatabase = expandedRulings,
+                                        literatureDatabase = expandedLiterature
                                     )
                                     val responseText = result.getOrElse {
-                                        "Mohon maaf, terjadi kendala saat menghubungi asisten AI syariah: ${it.localizedMessage}. Silakan periksa koneksi internet atau gunakan rujukan pada tab Ensiklopedia dan Pustaka."
+                                        "Mohon maaf, terjadi kendala saat menghubungi asisten AI syariah: ${it.localizedMessage}. Silakan periksa koneksi internet atau gunakan rujukan pada tab Ensiklopedia, Pustaka, dan Glosarium."
                                     }
                                     consultationMessages.add(
                                         FatwaConsultationMessage(
                                             sender = "AI",
                                             text = responseText,
-                                            groundedReferences = listOf("Fatwa DSN-MUI", "PMA No. 52/2014", "Standar Fiqih Muamalah")
+                                            groundedReferences = listOf(
+                                                "Fatwa DSN-MUI & UU ZISWAF",
+                                                "Qawa'id Fiqhiyyah & Glosarium Akad",
+                                                "Standar AAOIFI, IFSB, OJK & CFP"
+                                            )
                                         )
                                     )
                                 } finally {
@@ -1484,6 +1362,102 @@ fun IslamicKnowledgeGroundingScreen(
                     },
                     onOpenApiKeyDialog = { showApiKeyDialog = true }
                 )
+            } else if (selectedTab == 8) {
+                // TAB 8: Kartu Hafalan (Flashcards) & Kuis Fiqih Muamalah
+                FiqhQuizTab()
+            }
+            }
+
+            if (isTwoPane) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("fiqh_tablet_two_pane")
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .width(226.dp)
+                            .fillMaxHeight()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            fiqhTabMetadata.forEach { (idx, label, iconAndTag) ->
+                                val (icon, tag) = iconAndTag
+                                NavigationDrawerItem(
+                                    selected = selectedTab == idx,
+                                    onClick = {
+                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                        selectedTab = idx
+                                    },
+                                    icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    label = { Text(label, fontSize = 12.5.sp, fontWeight = if (selectedTab == idx) FontWeight.Bold else FontWeight.Medium) },
+                                    colors = NavigationDrawerItemDefaults.colors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedIconColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag(tag)
+                                )
+                            }
+                        }
+                    }
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        AmanahAdaptiveContentPane(maxWidth = 820.dp) {
+                            fiqhDetailContent()
+                        }
+                    }
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    ScrollableTabRow(
+                        selectedTabIndex = selectedTab,
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        edgePadding = 8.dp,
+                        indicator = { tabPositions ->
+                            TabRowDefaults.SecondaryIndicator(
+                                modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                                color = MaterialTheme.colorScheme.primary,
+                                height = 3.dp
+                            )
+                        }
+                    ) {
+                        fiqhTabMetadata.forEach { (idx, label, iconAndTag) ->
+                            val (icon, tag) = iconAndTag
+                            Tab(
+                                selected = selectedTab == idx,
+                                onClick = {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    selectedTab = idx
+                                },
+                                selectedContentColor = MaterialTheme.colorScheme.primary,
+                                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag(tag),
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text(label, fontSize = 12.sp, fontWeight = if (selectedTab == idx) FontWeight.Bold else FontWeight.Normal)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        fiqhDetailContent()
+                    }
+                }
             }
         }
 
@@ -1515,291 +1489,6 @@ fun IslamicKnowledgeGroundingScreen(
                     Toast.makeText(context, if (newKey.isBlank()) "Kunci API dikosongkan (menggunakan bawaan)" else "Kunci API tersimpan", Toast.LENGTH_SHORT).show()
                 }
             )
-        }
-    }
-}
-
-@Composable
-fun GroundedRulingCard(
-    ruling: GroundedRuling,
-    onEdit: (() -> Unit)? = null,
-    onDelete: (() -> Unit)? = null
-) {
-    var isExpanded by remember { mutableStateOf(false) }
-    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
-
-    if (showDeleteConfirmDialog && onDelete != null) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
-            title = { Text("Hapus Sumber Fatwa?", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
-            text = { Text("Apakah Anda yakin ingin menghapus ketentuan \"${ruling.title}\" dari daftar rujukan kustom?", fontSize = 12.sp) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDeleteConfirmDialog = false
-                        onDelete()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text("Hapus", fontSize = 12.sp)
-                }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { showDeleteConfirmDialog = false },
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text("Batal", fontSize = 12.sp)
-                }
-            }
-        )
-    }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { isExpanded = !isExpanded }
-            .testTag("grounded_ruling_${ruling.id}"),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = ruling.authority,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-
-                        if (ruling.isCustomUserRuling) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f),
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = "✨ Kustom Mandiri",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    if (ruling.isCustomUserRuling && (onEdit != null || onDelete != null)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            if (onEdit != null) {
-                                IconButton(
-                                    onClick = onEdit,
-                                    modifier = Modifier.size(28.dp).testTag("edit_custom_ruling_${ruling.id}")
-                                ) {
-                                    Icon(
-                                        Icons.Default.Edit,
-                                        contentDescription = "Edit Fatwa",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                            if (onDelete != null) {
-                                IconButton(
-                                    onClick = { showDeleteConfirmDialog = true },
-                                    modifier = Modifier.size(28.dp).testTag("delete_custom_ruling_${ruling.id}")
-                                ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = "Hapus Fatwa",
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Surface(
-                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(6.dp),
-                    border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Bookmark,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(11.dp)
-                        )
-                        Text(
-                            text = ruling.referenceNumber,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = ruling.title,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Text(
-                text = ruling.summary,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 17.sp
-            )
-
-            AnimatedVisibility(visible = isExpanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                            .padding(10.dp)
-                    ) {
-                        Column {
-                            Text(
-                                text = "Kaidah Fiqih Terperinci:",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = ruling.detailedRuling,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                lineHeight = 16.sp
-                            )
-                        }
-                    }
-
-                    if (ruling.dalilSource != null && ruling.dalilArabic != null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
-                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                                .padding(10.dp)
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = "Nash Dalil Lengkap: ${ruling.dalilSource}",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Text(
-                                    text = ruling.dalilArabic,
-                                    fontSize = 13.sp,
-                                    lineHeight = 22.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                if (ruling.dalilTranslation != null) {
-                                    Text(
-                                        text = "\"${ruling.dalilTranslation}\"",
-                                        fontSize = 10.sp,
-                                        lineHeight = 15.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (ruling.calculationFormula != null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f))
-                                .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                            .padding(10.dp)
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Rumus Hisab Syariah:",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = ruling.calculationFormula,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                Text(
-                    text = if (isExpanded) "Tutup Rujukan ▲" else "Baca Ketentuan Lengkap ▼",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.example.core.ibadah
 
+import androidx.compose.runtime.Immutable
 import com.example.core.receipt.ReceiptAttachment
 import java.util.Date
 import java.util.UUID
@@ -62,6 +63,7 @@ enum class IbadahGoalType(
         get() = title
 }
 
+@Immutable
 data class IbadahGoal(
     val id: String = UUID.randomUUID().toString(),
     val type: IbadahGoalType = IbadahGoalType.QURBAN_KAMBING,
@@ -85,6 +87,7 @@ data class IbadahGoal(
         get() = if (targetMonthsRemaining <= 0) remainingAmount else remainingAmount / targetMonthsRemaining.coerceAtLeast(1)
 }
 
+@Immutable
 data class IbadahDepositRecord(
     val id: String = UUID.randomUUID().toString(),
     val goalId: String,

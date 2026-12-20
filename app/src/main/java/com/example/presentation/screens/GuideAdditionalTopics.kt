@@ -548,21 +548,21 @@ fun TopicZakatHubContent(onTryAction: () -> Unit) {
                                 Text("1", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Kalkulator Zakat Profesi: Dihitung 2.5% dari rezeki kasab bersih.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Zakat Profesi (Bulanan & Tahunan): Input gaji atau pendapatan bersih tahunan 2.5% di atas nisab 85g emas.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(modifier = Modifier.size(20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
                                 Text("2", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Kalkulator Zakat Maal: Berdasarkan aset haul & nisab 85g emas.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Zakat Rikaz (20% Khumus): Zakat barang temuan & rezeki nomplok tanpa syarat nisab maupun haul.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(modifier = Modifier.size(20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
                                 Text("3", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Disburse Dana Infaq Vault: Penyaluran langsung ke amil dengan kwitansi syariah.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Zakat Maal & Disburse Vault: Hisab aset haul 85g emas serta penyaluran langsung ke 8 Asnaf dengan kwitansi syariah.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
@@ -579,20 +579,19 @@ fun TopicZakatHubContent(onTryAction: () -> Unit) {
         )
 
         IslamicStepByStepCard(
-            title = "Langkah Praktis Penyaluran Zakat & Infaq:",
+            title = "Langkah Praktis Perhitungan & Penyaluran Zakat:",
             steps = listOf(
-                "Pilih kalkulator: Zakat Profesi (penghasilan bulanan) atau Zakat Maal (harta simpanan haul 1 tahun).",
-                "Periksa apakah nilai harta telah melampaui nisab (setara 85 gram emas murni).",
-                "Jika wajib zakat, sistem menghitung kewajiban 2.5% (atau 2.577% untuk haul solar/masehi).",
-                "Klik 'Salurkan ke Amil / Asnaf' untuk memilih lembaga amil resmi (BAZNAS/Dompet Dhuafa/dll).",
-                "Simpan bukti penyerahan; saldo kas dan Virtual Vault otomatis disesuaikan dengan prinsip akuntansi syariah."
+                "Buka Zakat Hub lalu pilih jenis hisab: Zakat Profesi (Bulanan / Tahunan Pendapatan Bersih), Zakat Maal, atau Zakat Rikaz 20%.",
+                "Untuk Profesi & Maal, sistem otomatis menguji ambang nisab 85 gram emas (2.5% jika memenuhi); untuk Rikaz, tarif tetap 20% langsung dihitung tanpa syarat nisab/haul.",
+                "Ketuk 'Salurkan Zakat & Cetak Resi' untuk mencatat distribusi ke lembaga amil resmi atau asnaf target.",
+                "Simpan bukti penyerahan; saldo kas, Virtual Vault, dan pembukuan double-entry otomatis disesuaikan secara akuntabel."
             )
         )
 
         IslamicQACard(
-            question = "Kapan zakat profesi/gaji wajib dikeluarkan?",
-            answer = "Berdasarkan Fatwa MUI No. 3 Tahun 2003, zakat penghasilan dikeluarkan pada saat menerima gaji jika total pendapatan setahun mencapai nisab (85 gram emas). Mengeluarkannya per bulan saat gajian adalah cara termudah dan paling aman.",
-            reference = "Fatwa MUI No. 3 Tahun 2003 tentang Zakat Penghasilan"
+            question = "Apa perbedaan Zakat Profesi Tahunan dan Zakat Rikaz di Zakat Hub?",
+            answer = "Berdasarkan Fatwa MUI No. 3/2003 & PMA Kemenag, Zakat Profesi dikenakan 2.5% bila penghasilan bersih mencapai nisab 85 gram emas. Sementara Zakat Rikaz (HR. Bukhari No. 1499) bertarif tetap 20% (Khumus) seketika tanpa menunggu nisab maupun haul.",
+            reference = "Fatwa MUI No. 3 Tahun 2003 & HR. Bukhari No. 1499"
         )
 
         Button(
@@ -1152,10 +1151,10 @@ fun TopicRikazFiqihContent(onTryAction: () -> Unit) {
         IslamicStepByStepCard(
             title = "Cara Praktis Menghisab Rikaz di Aplikasi:",
             steps = listOf(
-                "Buka menu 'Kalkulator Zakat' lalu pilih tab 'Rikaz 20%'.",
-                "Taksir nilai pasar wajar harta temuan purbakala yang didapatkan secara sah.",
-                "Sistem otomatis menghitung porsi Khumus 20% kewajiban zakat dan 80% hak bersih Anda.",
-                "Catat mutasi penyaluran 20% ke kas Zakat/Infaq pada jurnal akuntansi ganda Amanah.",
+                "Buka menu 'Zakat Hub' lalu pilih tab kalkulator 'Rikaz 20%'.",
+                "Masukkan taksiran nilai harta temuan atau rezeki nomplok (windfall) serta sumber temuannya.",
+                "Sistem otomatis menghitung porsi Khumus 20% kewajiban zakat dan 80% hak bersih Anda tanpa syarat nisab maupun haul.",
+                "Ketuk 'Salurkan Zakat Rikaz' untuk mencatat penyaluran ke amil resmi atau asnaf dan memperbarui neraca akuntansi ganda.",
                 "Simpan sisa 80% ke dalam kantong Kas Simpanan sebagai harta yang telah suci."
             )
         )
@@ -1174,7 +1173,7 @@ fun TopicRikazFiqihContent(onTryAction: () -> Unit) {
         ) {
             Icon(Icons.Default.MonetizationOn, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Buka Kalkulator Zakat Rikaz 20%", fontWeight = FontWeight.Bold)
+            Text("Buka Zakat Hub (Tab Rikaz 20%)", fontWeight = FontWeight.Bold)
         }
     }
 }

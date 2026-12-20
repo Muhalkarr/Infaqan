@@ -18,12 +18,29 @@ object BiometricAuthHelper {
     }
 
     fun checkBiometricAvailability(context: Context): BiometricAvailability {
-        val biometricManager = BiometricManager.from(context)
-        return when (biometricManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)) {
-            BiometricManager.BIOMETRIC_SUCCESS -> BiometricAvailability.AVAILABLE
-            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> BiometricAvailability.NOT_ENROLLED
-            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> BiometricAvailability.NO_HARDWARE
-            else -> BiometricAvailability.UNAVAILABLE
+        return try {
+            val biometricManager = BiometricManager.from(context)
+            when (biometricManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)) {
+                BiometricManager.BIOMETRIC_SUCCESS -> BiometricAvailability.AVAILABLE
+                BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> BiometricAvailability.NOT_ENROLLED
+                BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> BiometricAvailability.NO_HARDWARE
+                else -> BiometricAvailability.UNAVAILABLE
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Biometric availability check failed: ${e.message}")
+            BiometricAvailability.UNAVAILABLE
+        }
+    }
+
+    fun availabilityFallbackMessage(availability: BiometricAvailability): String {
+        return when (availability) {
+            BiometricAvailability.NOT_ENROLLED ->
+                "Sidik jari belum terdaftar pada perangkat. Masukkan 6-digit PIN Anda."
+            BiometricAvailability.NO_HARDWARE ->
+                "Perangkat tidak memiliki sensor biometrik. Masukkan 6-digit PIN Anda."
+            BiometricAvailability.UNAVAILABLE ->
+                "Sensor biometrik sedang tidak tersedia. Masukkan 6-digit PIN Anda."
+            BiometricAvailability.AVAILABLE -> ""
         }
     }
 
@@ -36,6 +53,12 @@ object BiometricAuthHelper {
         onError: (String) -> Unit,
         onCancel: () -> Unit = {}
     ) {
+        val availability = checkBiometricAvailability(activity)
+        if (availability != BiometricAvailability.AVAILABLE) {
+            onError(availabilityFallbackMessage(availability))
+            return
+        }
+
         try {
             val executor = ContextCompat.getMainExecutor(activity)
             val callback = object : BiometricPrompt.AuthenticationCallback() {
@@ -48,17 +71,19 @@ object BiometricAuthHelper {
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     super.onAuthenticationError(errorCode, errString)
                     Log.w(TAG, "Biometric error $errorCode: $errString")
-                    if (errorCode == BiometricPrompt.ERROR_USER_CANCELED || errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON) {
+                    if (errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                        errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON
+                    ) {
                         onCancel()
                     } else {
-                        onError(errString.toString())
+                        onError("Biometrik gagal ($errString). Silakan masukkan 6-digit PIN Anda.")
                     }
                 }
 
                 override fun onAuthenticationFailed() {
                     super.onAuthenticationFailed()
                     Log.w(TAG, "Biometric recognition failed")
-                    onError("Sidik jari tidak dikenali. Silakan coba lagi.")
+                    onError("Sidik jari tidak dikenali. Silakan coba lagi atau masukkan 6-digit PIN.")
                 }
             }
 
@@ -73,7 +98,7 @@ object BiometricAuthHelper {
             biometricPrompt.authenticate(promptInfo)
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to launch BiometricPrompt: ${e.message}")
-            onError(e.localizedMessage ?: "Biometrik tidak dapat diakses.")
+            onError("Sensor biometrik tidak dapat diakses. Silakan masukkan 6-digit PIN Anda.")
         }
     }
 }

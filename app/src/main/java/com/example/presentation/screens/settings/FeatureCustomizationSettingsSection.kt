@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -38,13 +40,11 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.LocationCity
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Mosque
 import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
@@ -175,7 +175,7 @@ fun FeatureCustomizationSettingsSection(
                         border = if (isTactical) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null
                     ) {
                         Text(
-                            text = "${config.totalActiveFeatures}/24 Aktif",
+                            text = "${config.totalActiveFeatures}/${config.totalSyariahCount + config.totalPlanningCount + config.totalOperationalCount} Aktif",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -287,7 +287,7 @@ fun FeatureCustomizationSettingsSection(
         }
 
         // -------------------------------------------------------------
-        // MODUL 1: KEUANGAN SYARIAH & ZISWAF (13 Sub-Fitur)
+        // MODUL 1: KEUANGAN SYARIAH & ZISWAF (14 Sub-Fitur)
         // -------------------------------------------------------------
         ModuleAccordionCard(
             title = "1. Keuangan Syariah & ZISWAF",
@@ -319,6 +319,15 @@ fun FeatureCustomizationSettingsSection(
                     onCheckedChange = { onUpdateConfig(config.copy(showZakatHub = it)) }
                 )
                 SubFeatureSwitchRow(
+                    title = "Nisab & Rekening Zakat Wajib",
+                    description = "Perhitungan nisab otomatis & rekening escrow zakat maal",
+                    icon = Icons.Default.VerifiedUser,
+                    isChecked = config.showZakatMaalAccount,
+                    isTactical = isTactical,
+                    testTag = "sub_switch_zakat_maal_account",
+                    onCheckedChange = { onUpdateConfig(config.copy(showZakatMaalAccount = it)) }
+                )
+                SubFeatureSwitchRow(
                     title = "Sedekah Subuh & Streak",
                     description = "Rutinitas sedekah harian dengan pencatat streak istiqomah",
                     icon = Icons.Default.WbSunny,
@@ -339,7 +348,7 @@ fun FeatureCustomizationSettingsSection(
                 SubFeatureSwitchRow(
                     title = "Haul & Nisab Tahunan",
                     description = "Pelacak batas nisab 85g emas dan siklus haul 1 tahun",
-                    icon = Icons.Default.MenuBook,
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
                     isChecked = config.showHaulNisab,
                     isTactical = isTactical,
                     testTag = "sub_switch_haul_nisab",
@@ -411,7 +420,7 @@ fun FeatureCustomizationSettingsSection(
                 SubFeatureSwitchRow(
                     title = "Fatwa & Fiqih Muamalah DSN-MUI",
                     description = "Basis dalil Al-Qur'an, hadits & fatwa Dewan Syariah Nasional",
-                    icon = Icons.Default.MenuBook,
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
                     isChecked = config.showIslamicGrounding,
                     isTactical = isTactical,
                     testTag = "sub_switch_grounding",
@@ -482,7 +491,7 @@ fun FeatureCustomizationSettingsSection(
                 SubFeatureSwitchRow(
                     title = "Laporan Bulanan Kas",
                     description = "Rekap mutasi, pemasukan, pengeluaran & penyaluran ZIS",
-                    icon = Icons.Default.ReceiptLong,
+                    icon = Icons.AutoMirrored.Filled.ReceiptLong,
                     isChecked = config.showMonthlyReport,
                     isTactical = isTactical,
                     testTag = "sub_switch_monthly_report",

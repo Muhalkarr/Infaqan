@@ -86,9 +86,8 @@ import com.example.ui.theme.ShareTechMonoFontFamily
 import com.example.ui.theme.isTactical
 import com.example.ui.theme.rememberAppCardShape
 import com.example.ui.theme.rememberAppShape
+import com.example.core.util.AmanahFormatters
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -214,6 +213,25 @@ fun ZakatReportExecutiveSummaryCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            val silverVal = state.zakatMaalAutoSummary.physicalSilverValue
+            val connectedCom = state.zakatMaalAutoSummary.commoditiesMandatoryZakat
+            val historyCount = state.zakatCommodities.savedEntries.size
+            if (silverVal > 0.0 || connectedCom > 0.0 || historyCount > 0) {
+                Surface(
+                    shape = rememberAppShape(8),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Ekstensi Komoditas: Perak Rp ${nf.format(silverVal.toLong())} (masuk Maal) • Komoditas Tersambung Rp ${nf.format(connectedCom.toLong())} • $historyCount entri riwayat",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -263,7 +281,6 @@ fun ZakatMaalReportSection(
     val isTactical = LocalAppThemeMode.current.isTactical
     val cardShape = rememberAppCardShape(14)
     val chipShape = rememberAppShape(8)
-    val sdf = remember { SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")) }
 
     var showHaulDatePicker by remember { mutableStateOf(false) }
     var goldGramsInput by remember(calc.goldWeightGrams) {
@@ -391,7 +408,7 @@ fun ZakatMaalReportSection(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Pelacak Masa Haul (${calc.haulTargetDays} Hari)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             Text(
-                                text = if (calc.haulStartDateMillis > 0L) "Mulai: ${sdf.format(Date(calc.haulStartDateMillis))}" else "Tanggal awal haul belum disetel",
+                                text = if (calc.haulStartDateMillis > 0L) "Mulai: ${AmanahFormatters.formatDateShort(calc.haulStartDateMillis)}" else "Tanggal awal haul belum disetel",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1049,4 +1066,177 @@ fun ZakatReportDisburseDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
     )
+}
+
+@Composable
+fun ZakatCommoditiesReportSection(
+    state: AmanahLedgerUiState,
+    nf: NumberFormat,
+    onDisburseCommodity: (String, Double) -> Unit
+) {
+    val isTactical = LocalAppThemeMode.current.isTactical
+    val cardShape = rememberAppCardShape(14)
+    val c = state.zakatCommodities
+    val cfg = state.zakatReserveAutoConfig
+    val goldPrice = state.goldPricePerGram
+    val silverPrice = cfg.silverPricePerGram
+    val silverVal = c.physicalSilverValue(silverPrice)
+    val agriAmt = c.agriculture.zakatRupiah
+    val lsAmt = c.livestock.totalEstimatedZakatRupiah
+    val miningAmt = c.mining.zakatAmount(goldPrice)
+    val mustaghallatAmt = c.mustaghallat.zakatAmount(goldPrice)
+    val totalActive = c.totalStandaloneCommodityZakat(goldPrice)
+
+    Card(
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("zakat_commodities_report_section")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Ekstensi Komoditas & Perak Fisik",
+                        fontFamily = if (isTactical) ChakraPetchFontFamily else null,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Zira'ah, An'am, Ma'din (2,5%), Mustaghallat & riwayat multi-entri",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "Rp ${nf.format(totalActive.toLong())}",
+                    fontFamily = if (isTactical) ShareTechMonoFontFamily else null,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+            ReportCommodityLine(
+                label = "Perak Fisik (${c.physicalSilverWeightGrams}g)",
+                valueText = "Rp ${nf.format(silverVal.toLong())}",
+                note = if (cfg.includePhysicalSilverInMaal) "Masuk Harta Maal" else "Dikecualikan"
+            )
+            ReportCommodityLine(
+                label = "Pertanian (Zira'ah)",
+                valueText = "Rp ${nf.format(agriAmt.toLong())}",
+                note = if (cfg.includeAgricultureInTarget) "Tersambung Rekening Zakat" else "Terpisah"
+            )
+            ReportCommodityLine(
+                label = "Peternakan (An'am)",
+                valueText = "Rp ${nf.format(lsAmt.toLong())}",
+                note = if (cfg.includeLivestockInTarget) "Tersambung Rekening Zakat" else "Terpisah"
+            )
+            ReportCommodityLine(
+                label = "Tambang (Ma'din 2,5%)",
+                valueText = "Rp ${nf.format(miningAmt.toLong())}",
+                note = if (cfg.includeMiningInTarget) "Tersambung Rekening Zakat" else "Terpisah"
+            )
+            ReportCommodityLine(
+                label = "Mustaghallat (Sewa)",
+                valueText = "Rp ${nf.format(mustaghallatAmt.toLong())}",
+                note = if (cfg.includeMustaghallatInTarget) "Tersambung Rekening Zakat" else "Terpisah"
+            )
+
+            if (c.savedEntries.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                Text(
+                    text = "Riwayat Tersimpan (${c.savedEntries.size} entri • Belum Lunas: Rp ${nf.format(c.savedHistoryUnpaidTotal().toLong())})",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                c.savedEntries.take(5).forEach { entry ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = entry.title,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${entry.category.displayName} • ${if (entry.isPaid) "Lunas" else "Belum Lunas"}",
+                                fontSize = 10.sp,
+                                color = if (entry.isPaid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "Rp ${nf.format(entry.amountRupiah.toLong())}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                if (c.savedEntries.size > 5) {
+                    Text(
+                        text = "+ ${c.savedEntries.size - 5} entri lainnya tercetak lengkap di PDF resmi.",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (totalActive > 0.0) {
+                Button(
+                    onClick = { onDisburseCommodity("Zakat Komoditas & Aset", totalActive) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("zakat_report_disburse_commodities_btn"),
+                    shape = rememberAppShape(10)
+                ) {
+                    Icon(Icons.Default.VolunteerActivism, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Tunaikan Zakat Komoditas", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReportCommodityLine(
+    label: String,
+    valueText: String,
+    note: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+            Text(note, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(
+            text = valueText,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
 }

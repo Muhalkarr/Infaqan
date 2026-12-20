@@ -3,13 +3,12 @@ package com.example.core.debug
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import com.example.core.util.AmanahFormatters
 import java.io.File
 import java.io.FileOutputStream
 import java.io.PrintWriter
 import java.io.StringWriter
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 object GlobalCrashHandler : Thread.UncaughtExceptionHandler {
     private const val TAG = "GlobalCrashHandler"
@@ -28,7 +27,7 @@ object GlobalCrashHandler : Thread.UncaughtExceptionHandler {
 
     override fun uncaughtException(thread: Thread, throwable: Throwable) {
         try {
-            AppDebugLogger.fatal(TAG, "FATAL CRASH TERDETEKSI pada Thread [${thread.name}] (ID: ${thread.id}): ${throwable.localizedMessage}", throwable)
+            AppDebugLogger.fatal(TAG, "FATAL CRASH TERDETEKSI pada Thread [${thread.name}] (ID: ${safeThreadId(thread)}): ${throwable.localizedMessage}", throwable)
 
             appContext?.let { ctx ->
                 val report = generateCrashReport(thread, throwable)
@@ -43,7 +42,7 @@ object GlobalCrashHandler : Thread.UncaughtExceptionHandler {
     }
 
     private fun generateCrashReport(thread: Thread, throwable: Throwable): String {
-        val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(Date())
+        val now = AmanahFormatters.formatIsoTimestampMillis(Date())
         val sw = StringWriter()
         throwable.printStackTrace(PrintWriter(sw))
         val fullStackTrace = sw.toString()
@@ -69,7 +68,7 @@ object GlobalCrashHandler : Thread.UncaughtExceptionHandler {
         sb.append("TIPE EXCEPTION    : ${throwable.javaClass.name}\n")
         sb.append("PESAN ERROR       : ${throwable.message ?: "(Tanpa Pesan Error)"}\n")
         sb.append("LOKASI PENYEBAB   : $locationInfo\n")
-        sb.append("THREAD CRASH      : ${thread.name} (ID: ${thread.id}, Priority: ${thread.priority})\n\n")
+        sb.append("THREAD CRASH      : ${thread.name} (ID: ${safeThreadId(thread)}, Priority: ${thread.priority})\n\n")
 
         sb.append("--- INFORMASI PERANGKAT ---\n")
         sb.append("Produsen & Model  : ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})\n")
@@ -88,6 +87,9 @@ object GlobalCrashHandler : Thread.UncaughtExceptionHandler {
 
         return sb.toString()
     }
+
+    @Suppress("DEPRECATION")
+    private fun safeThreadId(thread: Thread): Long = thread.id
 
     private fun saveCrashReport(context: Context, report: String) {
         try {

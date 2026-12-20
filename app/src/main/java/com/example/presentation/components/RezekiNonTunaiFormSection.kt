@@ -60,9 +60,8 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import com.example.core.rezeki.RezekiCategory
 import com.example.core.rezeki.RezekiInfaqAction
+import com.example.core.util.AmanahFormatters
 import com.example.core.wallet.WalletAccount
-import java.text.NumberFormat
-import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -89,7 +88,7 @@ fun RezekiNonTunaiFormSection(
     isSaving: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = remember { AmanahFormatters.numberFormat() }
     val estimatedValue = estimatedValueText.toDoubleOrNull() ?: 0.0
     val suggestedInfaq = estimatedValue * infaqRate
 

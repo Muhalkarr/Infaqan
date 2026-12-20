@@ -220,6 +220,7 @@ data class InfaqDistributionEntity(
     val receiptNumber: String,
     val notes: String,
     val isVerified: Boolean,
+    val linkedJournalEntryId: String = "",
     val updatedAtMillis: Long = System.currentTimeMillis()
 )
 

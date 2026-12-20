@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +19,13 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +34,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -45,13 +50,15 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -60,8 +67,10 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Storage
@@ -90,38 +99,30 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.state.AmanahLedgerViewModel
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.*
-import java.text.NumberFormat
 import java.util.Locale
-
-data class GuideTopic(
-    val id: String,
-    val title: String,
-    val shortSubtitle: String,
-    val icon: ImageVector,
-    val badge: String,
-    val actionButtonText: String? = null
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -152,6 +153,11 @@ fun InteractiveGuideScreen(
     onNavigateToShariahAudit: () -> Unit = {},
     onNavigateToShariahRules: () -> Unit = {},
     onNavigateToReceiptArchive: () -> Unit = {},
+    onNavigateToBackupRestore: () -> Unit = {},
+    onNavigateToNotificationSettings: () -> Unit = {},
+    onNavigateToVersionHistory: () -> Unit = {},
+    onNavigateToSecuritySettings: () -> Unit = {},
+    onNavigateToIbadahObligations: () -> Unit = {},
     onOpenDrawer: () -> Unit = {}
 ) {
     val topics = remember {
@@ -162,6 +168,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Neraca seimbang & pemisahan akun",
                 icon = Icons.Default.AccountBalance,
                 badge = "Fundamental",
+                category = GuideCategory.BASICS,
                 actionButtonText = "Buka Dashboard Utama"
             ),
             GuideTopic(
@@ -170,6 +177,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Alokasi rezeki halal otomatis",
                 icon = Icons.Default.Savings,
                 badge = "Simulator Interaktif",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Coba Catat Pemasukan"
             ),
             GuideTopic(
@@ -178,6 +186,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Sedekah receh pembulatan transaksi",
                 icon = Icons.Default.ShoppingBag,
                 badge = "Simulator Interaktif",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Coba Catat Pengeluaran"
             ),
             GuideTopic(
@@ -186,6 +195,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Titipan hak mustahiq & invoice",
                 icon = Icons.Default.VolunteerActivism,
                 badge = "Amanah",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Lihat Riwayat Vault"
             ),
             GuideTopic(
@@ -194,6 +204,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Streak berkah & donasi kilat",
                 icon = Icons.Default.WbSunny,
                 badge = "Habit Tracker",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Buka Sedekah Subuh"
             ),
             GuideTopic(
@@ -202,6 +213,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Kaidah 50/30/20 & cegah israf",
                 icon = Icons.Default.PieChart,
                 badge = "Optimizer",
+                category = GuideCategory.BASICS,
                 actionButtonText = "Kelola Anggaran Pagu"
             ),
             GuideTopic(
@@ -210,6 +222,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Zakat Mal 85g emas Hijriyah vs Masehi",
                 icon = Icons.Default.MonetizationOn,
                 badge = "Simulator Zakat",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Cek Status Nisab"
             ),
             GuideTopic(
@@ -218,6 +231,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Kelola & perbaiki data aman",
                 icon = Icons.Default.Edit,
                 badge = "Fitur",
+                category = GuideCategory.BASICS,
                 actionButtonText = "Buka Buku Besar"
             ),
             GuideTopic(
@@ -226,15 +240,17 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Kelola rekening resmi ZISWAF & perizinan",
                 icon = Icons.Default.VolunteerActivism,
                 badge = "Fitur Baru",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Buka Direktori Amil"
             ),
             GuideTopic(
                 id = "topic_room_persistence",
-                title = "10. Penyimpanan Lokal Room & Backup",
-                shortSubtitle = "Jaminan data tersimpan permanen & offline",
+                title = "10. Penyimpanan Room Double-Entry & Backup",
+                shortSubtitle = "Skema akun ganda, enkripsi AES & Cloud opsional",
                 icon = Icons.Default.Storage,
                 badge = "Privasi & Integritas",
-                actionButtonText = "Cek Status Database"
+                category = GuideCategory.SECURITY_SYSTEM,
+                actionButtonText = "Buka Cadangan & Cloud"
             ),
             GuideTopic(
                 id = "topic_faraidh",
@@ -242,6 +258,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Hak ashabul furudh & ashabah QS An-Nisa",
                 icon = Icons.Default.School,
                 badge = "Fiqih Mawarith",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Buka Kalkulator Waris"
             ),
             GuideTopic(
@@ -250,14 +267,16 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Pencatatan hutang piutang QS Al-Baqarah 282",
                 icon = Icons.Default.Description,
                 badge = "Anti Riba",
+                category = GuideCategory.BASICS,
                 actionButtonText = "Buka Qardh Hasan"
             ),
             GuideTopic(
                 id = "topic_zakat_hub",
                 title = "13. Zakat Hub & Penyaluran 8 Asnaf",
-                shortSubtitle = "Hisab zakat maal/profesi & disburse amanah",
+                shortSubtitle = "Zakat Profesi, Rikaz 20%, Maal & 8 Asnaf",
                 icon = Icons.Default.VolunteerActivism,
                 badge = "8 Asnaf",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Buka Zakat Hub"
             ),
             GuideTopic(
@@ -266,6 +285,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Pemisahan bank, e-wallet, kas tunai & brankas",
                 icon = Icons.Default.AccountBalanceWallet,
                 badge = "Aset Syariah",
+                category = GuideCategory.BASICS,
                 actionButtonText = "Kelola Multi-Wallet"
             ),
             GuideTopic(
@@ -274,6 +294,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Istiqamah nafkah, infaq & tagihan terjadwal",
                 icon = Icons.Default.AutoMode,
                 badge = "Istiqamah",
+                category = GuideCategory.BASICS,
                 actionButtonText = "Buka Transaksi Rutin"
             ),
             GuideTopic(
@@ -282,6 +303,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Rencana tabungan Qurban, Umroh, Haji & Aqiqah",
                 icon = Icons.Default.CardGiftcard,
                 badge = "Ibadah Goals",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Buka Target Ibadah"
             ),
             GuideTopic(
@@ -290,6 +312,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Pencarian fatwa muamalah & uji bebas riba",
                 icon = Icons.Default.Verified,
                 badge = "DSN-MUI",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Buka Ensiklopedia Fatwa"
             ),
             GuideTopic(
@@ -298,6 +321,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Audit hisab neraca, laba rugi & unduh dokumen",
                 icon = Icons.Default.PictureAsPdf,
                 badge = "Transparansi & Hisab",
+                category = GuideCategory.ANALYTICS,
                 actionButtonText = "Buka Ekspor Laporan"
             ),
             GuideTopic(
@@ -306,6 +330,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Simulasi alokasi 20% seketika & hadits Bukhari",
                 icon = Icons.Default.MonetizationOn,
                 badge = "Khumus 20%",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Buka Kalkulator Rikaz"
             ),
             GuideTopic(
@@ -314,6 +339,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Hisab saldo riil kantong kas & nisab emas BAZNAS",
                 icon = Icons.Default.Calculate,
                 badge = "Al-Milkut Taam",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Buka Kalkulator Zakat"
             ),
             GuideTopic(
@@ -322,6 +348,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Tanya fatwa muamalah dengan rujukan terverifikasi",
                 icon = Icons.Default.AutoAwesome,
                 badge = "RAG Grounding",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Buka Konsultasi Fatwa"
             ),
             GuideTopic(
@@ -330,6 +357,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Pencatatan bingkisan, parsel & syukur infaq",
                 icon = Icons.Default.CardGiftcard,
                 badge = "Fiqih Syukur",
+                category = GuideCategory.BASICS,
                 actionButtonText = "Coba Catat Rezeki Non-Tunai"
             ),
             GuideTopic(
@@ -338,6 +366,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Tarikh Islam, puasa sunnah & haul 354 hari",
                 icon = Icons.Default.CalendarMonth,
                 badge = "Ummul Qura",
+                category = GuideCategory.BASICS,
                 actionButtonText = "Buka Kalender Hijriyah"
             ),
             GuideTopic(
@@ -346,14 +375,16 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Mode Ringkas vs Lengkap & sensor saldo",
                 icon = Icons.Default.Tune,
                 badge = "UX & Hifzhul Mal",
+                category = GuideCategory.SECURITY_SYSTEM,
                 actionButtonText = "Buka Pengaturan Terpusat"
             ),
             GuideTopic(
                 id = "topic_sli_analytics",
                 title = "25. Analisis & Audit Komprehensif SLI",
-                shortSubtitle = "SLI vs rasio pendapatan, uji manual & israf",
+                shortSubtitle = "SLI vs rasio pendapatan, proyeksi & israf",
                 icon = Icons.Default.Analytics,
                 badge = "Audit SLI",
+                category = GuideCategory.ANALYTICS,
                 actionButtonText = "Buka Analisis & Israf"
             ),
             GuideTopic(
@@ -362,15 +393,17 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Rekap nisab, haul, tanggungan & harga beras",
                 icon = Icons.Default.Assessment,
                 badge = "Zakat Lengkap",
+                category = GuideCategory.ANALYTICS,
                 actionButtonText = "Buka Laporan Zakat"
             ),
             GuideTopic(
                 id = "topic_infaq_notifications",
-                title = "27. Notifikasi Pengingat Infaq Vault",
-                shortSubtitle = "Jadwal harian/mingguan & jam salur vault",
+                title = "27. Pusat Notifikasi & Pengingat Syariah",
+                shortSubtitle = "Infaq harian, jatuh tempo Qardh & jadwal haul zakat",
                 icon = Icons.Default.NotificationsActive,
                 badge = "Pengingat",
-                actionButtonText = "Atur Notifikasi Vault"
+                category = GuideCategory.SECURITY_SYSTEM,
+                actionButtonText = "Buka Pusat Notifikasi"
             ),
             GuideTopic(
                 id = "topic_business_zakat",
@@ -378,6 +411,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Hisab aset dagang, stok & efek syariah (DES)",
                 icon = Icons.Default.BusinessCenter,
                 badge = "Zakat Tijarah",
+                category = GuideCategory.ZAKAT_INFAQ,
                 actionButtonText = "Buka Zakat Perniagaan"
             ),
             GuideTopic(
@@ -386,6 +420,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Harga emas BAZNAS & health check bebas riba",
                 icon = Icons.Default.VerifiedUser,
                 badge = "Audit & Emas",
+                category = GuideCategory.ANALYTICS,
                 actionButtonText = "Buka Audit Syariah"
             ),
             GuideTopic(
@@ -394,6 +429,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "24 sakelar fitur, pos belanja & Rules Studio",
                 icon = Icons.Default.Tune,
                 badge = "Personalisasi",
+                category = GuideCategory.SECURITY_SYSTEM,
                 actionButtonText = "Buka Rules Studio"
             ),
             GuideTopic(
@@ -402,6 +438,7 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Galeri foto nota & lampiran transaksi aman",
                 icon = Icons.Default.PhotoLibrary,
                 badge = "Dokumentasi",
+                category = GuideCategory.BASICS,
                 actionButtonText = "Buka Arsip Struk"
             ),
             GuideTopic(
@@ -410,21 +447,191 @@ fun InteractiveGuideScreen(
                 shortSubtitle = "Widget beranda Android, tema & skala teks",
                 icon = Icons.Default.Palette,
                 badge = "Widget & Tema",
+                category = GuideCategory.SECURITY_SYSTEM,
                 actionButtonText = "Buka Pengaturan Tema"
+            ),
+            GuideTopic(
+                id = "topic_version_history",
+                title = "33. Riwayat Versi & Strategi SemVer",
+                shortSubtitle = "Versi otomatis SemVer & catatan rilis lokal",
+                icon = Icons.Default.History,
+                badge = "Versi & Audit",
+                category = GuideCategory.SECURITY_SYSTEM,
+                actionButtonText = "Buka Riwayat Versi"
+            ),
+            GuideTopic(
+                id = "topic_tactical_radar_meter",
+                title = "34. Radar Dinamis & Signal Meter (Taktis)",
+                shortSubtitle = "Filter radar, Tap-to-Inspect israf & meter SLI",
+                icon = Icons.Default.Radar,
+                badge = "Protokol Taktis",
+                category = GuideCategory.ANALYTICS,
+                actionButtonText = "Buka Radar Beranda"
+            ),
+            GuideTopic(
+                id = "topic_haul_cashflow_projection",
+                title = "35. Proyeksi Haul 354 Hari & Dana Darurat",
+                shortSubtitle = "Prediksi saldo Haul & kebutuhan kas 3–12 bulan",
+                icon = Icons.Default.AutoGraph,
+                badge = "Proyeksi Finansial",
+                category = GuideCategory.ANALYTICS,
+                actionButtonText = "Buka Proyeksi Haul"
+            ),
+            GuideTopic(
+                id = "topic_security_forgot_pin",
+                title = "36. Kunci PIN, Biometrik & Reset Lupa PIN",
+                shortSubtitle = "Pengaman buku besar & pemulihan via Google Auth",
+                icon = Icons.Default.Lock,
+                badge = "Keamanan Akun",
+                category = GuideCategory.SECURITY_SYSTEM,
+                actionButtonText = "Buka Pengaturan PIN"
+            ),
+            GuideTopic(
+                id = "topic_zakat_commodities",
+                title = "37. Zakat Komoditas & Riwayat Multi-Entri",
+                shortSubtitle = "Perak fisik, Zira'ah, An'am, Ma'din & Mustaghallat",
+                icon = Icons.Default.Assessment,
+                badge = "Zakat & Harta",
+                category = GuideCategory.ZAKAT_INFAQ,
+                actionButtonText = "Buka Zakat Hub"
+            ),
+            GuideTopic(
+                id = "topic_hijri_vault_isolation",
+                title = "38. Isolasi Bulan Hijriyah Vault Infaq & PDF",
+                shortSubtitle = "Lunasi bulan lalu lintas-waktu & rekap PDF resmi",
+                icon = Icons.Default.CalendarMonth,
+                badge = "Vault & Laporan",
+                category = GuideCategory.ZAKAT_INFAQ,
+                actionButtonText = "Buka Laporan PDF"
+            ),
+            GuideTopic(
+                id = "topic_fiqh_library_bookmarks",
+                title = "39. Pustaka Al-Qur'an, Hadits, Qawa'id & Marka",
+                shortSubtitle = "Marka kajian, catatan pribadi & rujukan silang dalil",
+                icon = Icons.AutoMirrored.Filled.MenuBook,
+                badge = "Fiqh & Dalil",
+                category = GuideCategory.ZAKAT_INFAQ,
+                actionButtonText = "Buka Fiqh & Al-Qur'an"
+            ),
+            GuideTopic(
+                id = "topic_haul_hijri_alerts",
+                title = "40. Notifikasi Haul & Tunggakan Vault Hijriyah",
+                shortSubtitle = "Pengingat latar belakang Ayyamul Bidh, Haul & Vault",
+                icon = Icons.Default.NotificationsActive,
+                badge = "Pengingat Otomatis",
+                category = GuideCategory.ZAKAT_INFAQ,
+                actionButtonText = "Atur Notifikasi"
+            ),
+            GuideTopic(
+                id = "topic_reconciliation_hijri_recurring",
+                title = "41. Audit Trial Balance & Jadwal Hijriyah Rutin",
+                shortSubtitle = "Verifikasi Debit/Kredit dompet, jadwal Hijriyah & PDF",
+                icon = Icons.Default.VerifiedUser,
+                badge = "Audit & Otomasi",
+                category = GuideCategory.ANALYTICS,
+                actionButtonText = "Buka Audit Dompet"
+            ),
+            GuideTopic(
+                id = "topic_ocr_csv_split",
+                title = "42. Scan Struk OCR, Impor CSV & Split Pos",
+                shortSubtitle = "Ekstrak nota ML Kit, impor mutasi bank & pecah pos belanja",
+                icon = Icons.Default.PhotoLibrary,
+                badge = "Pencatatan Cerdas",
+                category = GuideCategory.BASICS,
+                actionButtonText = "Buka Catat Transaksi"
+            ),
+            GuideTopic(
+                id = "topic_multicurrency_family_sync",
+                title = "43. Multi-Mata Uang, Diff Restore & Kas Keluarga",
+                shortSubtitle = "Kurs IDR per dompet, pratinjau diff & grup undangan",
+                icon = Icons.Default.CloudSync,
+                badge = "Valas & Keluarga",
+                category = GuideCategory.SECURITY_SYSTEM,
+                actionButtonText = "Buka Multi-Dompet"
+            ),
+            GuideTopic(
+                id = "topic_ibadah_mom_quiz",
+                title = "44. Hub Ibadah, MoM Hijriyah & Kuis Fiqih",
+                shortSubtitle = "Fidyah, Kafarat, Wakaf, Qurban, grafik MoM & Flashcard",
+                icon = Icons.Default.VolunteerActivism,
+                badge = "Ibadah & Kajian",
+                category = GuideCategory.ZAKAT_INFAQ,
+                actionButtonText = "Buka Pusat Ibadah"
+            ),
+            GuideTopic(
+                id = "topic_v213_reports_bookmarks_family",
+                title = "45. Ekspor Valas/Hijriyah, Bookmark Terpadu & Kas Keluarga",
+                shortSubtitle = "PDF/CSV Ibadah, progres kuis Fiqih, anggaran & peran anggota",
+                icon = Icons.Default.AutoAwesome,
+                badge = "Rilis v2.13",
+                category = GuideCategory.SECURITY_SYSTEM,
+                actionButtonText = "Buka Ekspor Laporan"
+            ),
+            GuideTopic(
+                id = "topic_v214_voice_market_family_widgets",
+                title = "46. Voice Quick-Log, Kurs Online, Kartu Dalil & Widget",
+                shortSubtitle = "Suara/template, sinkron emas/valas, target keluarga & Haul widget",
+                icon = Icons.Default.AutoAwesome,
+                badge = "Rilis v2.14",
+                category = GuideCategory.SECURITY_SYSTEM,
+                actionButtonText = "Buka Catat Transaksi"
+            ),
+            GuideTopic(
+                id = "topic_v215_search_adaptive_family_worker_fatwa",
+                title = "47. Pencarian Global, Tablet, QR Keluarga & TTS Fatwa",
+                shortSubtitle = "Swipe jurnal, NavigationRail, ekspor PDF/CSV, sinkron harian & TTS",
+                icon = Icons.Default.AutoAwesome,
+                badge = "Rilis v2.15",
+                category = GuideCategory.SECURITY_SYSTEM,
+                actionButtonText = "Buka Beranda"
+            ),
+            GuideTopic(
+                id = "topic_v216_qr_twopane_tts_simulator_sync",
+                title = "48. Scan QR Keluarga, Filter/Undo, Two-Pane, TTS & Simulator",
+                shortSubtitle = "QR kamera/galeri, Undo jurnal, tablet Zakat/Fiqh, What-If & sync valas",
+                icon = Icons.Default.AutoAwesome,
+                badge = "Baru v2.16",
+                category = GuideCategory.SECURITY_SYSTEM,
+                actionButtonText = "Buka Simulator Analitik"
             )
         )
     }
 
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val isTactical = state.themeMode.isTactical
     var currentTopicIndex by remember { mutableIntStateOf(viewModel.activeGuideTopicIndex.coerceIn(0, topics.size - 1)) }
+    var selectedCategory by rememberSaveable { mutableStateOf(GuideCategory.ALL) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showModuleIndexSheet by rememberSaveable { mutableStateOf(false) }
+
     val completedTopics = state.completedGuides
+    val carouselListState = rememberLazyListState()
+
+    val filteredTopics = remember(topics, selectedCategory, searchQuery) {
+        val q = searchQuery.trim()
+        topics.mapIndexedNotNull { idx, topic ->
+            val catOk = selectedCategory == GuideCategory.ALL || topic.category == selectedCategory
+            val qOk = q.isEmpty() ||
+                topic.title.contains(q, ignoreCase = true) ||
+                topic.shortSubtitle.contains(q, ignoreCase = true) ||
+                topic.badge.contains(q, ignoreCase = true)
+            if (catOk && qOk) idx to topic else null
+        }
+    }
 
     LaunchedEffect(currentTopicIndex) {
         viewModel.setGuideTopic(currentTopicIndex, topics[currentTopicIndex].title)
     }
 
-    val currentTopic = topics[currentTopicIndex]
+    LaunchedEffect(currentTopicIndex, filteredTopics) {
+        val visiblePos = filteredTopics.indexOfFirst { it.first == currentTopicIndex }
+        if (visiblePos >= 0) {
+            carouselListState.animateScrollToItem(visiblePos)
+        }
+    }
+
     val progressPercent = ((completedTopics.size.toFloat() / topics.size) * 100).toInt()
+    val isCurrentCompleted = completedTopics.contains(topics[currentTopicIndex].id)
 
     fun markCurrentCompleted() {
         viewModel.markGuideTopicCompleted(topics[currentTopicIndex].id)
@@ -436,73 +643,116 @@ fun InteractiveGuideScreen(
         action()
     }
 
+    if (showModuleIndexSheet) {
+        GuideModuleIndexSheet(
+            topics = topics,
+            currentTopicIndex = currentTopicIndex,
+            completedTopicIds = completedTopics,
+            selectedCategory = selectedCategory,
+            searchQuery = searchQuery,
+            onSelectCategory = { selectedCategory = it },
+            onSearchQueryChange = { searchQuery = it },
+            onSelectTopicIndex = { idx -> currentTopicIndex = idx },
+            onDismiss = { showModuleIndexSheet = false }
+        )
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-                    actionIconContentColor = MaterialTheme.colorScheme.onSurface
-                ),
-                navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            viewModel.deactivateGuideMode()
-                            onNavigateBack()
-                        },
-                        modifier = Modifier.testTag("guide_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Kembali",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
+            if (isTactical) {
+                TacticalSubScreenHeader(
+                    title = "Panduan Interaktif (${topics.size} Modul)",
+                    subCode = "GUIDE//MANUAL-${progressPercent}%",
+                    onBack = {
+                        viewModel.deactivateGuideMode()
+                        onNavigateBack()
+                    },
+                    trailingActions = {
+                        IconButton(
+                            onClick = { showModuleIndexSheet = true },
+                            modifier = Modifier.testTag("guide_index_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                contentDescription = "Buka Daftar Lengkap Modul",
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenDrawer,
+                            modifier = Modifier.testTag("guide_menu_sidebar_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "Buka Menu Sidebar",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = "Panduan Interaktif Pengguna",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Kuasai Seluruh Fitur Amanah Ledger",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                )
+            } else {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                        actionIconContentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    navigationIcon = {
+                        IconButton(
+                            onClick = {
+                                viewModel.deactivateGuideMode()
+                                onNavigateBack()
+                            },
+                            modifier = Modifier.testTag("guide_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Kembali",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                text = "Panduan Interaktif (${topics.size} Modul)",
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "$progressPercent% Selesai • ${completedTopics.size}/${topics.size} Modul",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = { showModuleIndexSheet = true },
+                            modifier = Modifier.testTag("guide_index_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                contentDescription = "Buka Daftar Lengkap Modul",
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenDrawer,
+                            modifier = Modifier.testTag("guide_menu_sidebar_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "Buka Menu Sidebar",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
-                },
-                actions = {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                        modifier = Modifier.padding(end = 12.dp)
-                    ) {
-                        Text(
-                            text = "$progressPercent% Selesai",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onOpenDrawer,
-                        modifier = Modifier.testTag("guide_menu_sidebar_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = "Buka Menu Sidebar",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            )
+                )
+            }
         }
     ) { paddingValues ->
         Column(
@@ -520,51 +770,203 @@ fun InteractiveGuideScreen(
                 trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
             )
 
-            // 2. Horizontal Topic Carousel Selector
-            LazyRow(
+            // 2. Bar Filter Kategori + Pencarian Ringkas + Tombol Indeks
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface)
-                    .padding(vertical = 10.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(top = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                itemsIndexed(topics) { idx, topic ->
-                    val isSelected = idx == currentTopicIndex
-                    val isDone = state.completedGuides.contains(topic.id)
-
-                    Surface(
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Cari topik panduan...", fontSize = 12.sp) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Cari Topik Panduan",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Clear,
+                                        contentDescription = "Bersihkan Pencarian",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
                         shape = RoundedCornerShape(10.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSelected) MaterialTheme.colorScheme.secondary else if (isDone) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant
                         ),
                         modifier = Modifier
-                            .clickable {
-                                currentTopicIndex = idx
-                            }
-                            .testTag("guide_topic_chip_$idx")
+                            .weight(1f)
+                            .testTag("guide_search_input")
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showModuleIndexSheet = true }
+                            .testTag("guide_open_index_chip")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (isDone && !isSelected) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                            }
-                            Text(
-                                text = "${idx + 1}. ${topic.title.substringAfter(". ")}",
-                                fontSize = 11.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(16.dp)
                             )
+                            Text(
+                                text = "Indeks",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                }
+
+                // Category Filter Chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp)
+                        .testTag("guide_category_filter_row"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GuideCategory.entries.forEach { category ->
+                        val isCatSel = selectedCategory == category
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isCatSel) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isCatSel) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { selectedCategory = category }
+                                .testTag("guide_cat_chip_${category.tagSuffix}")
+                        ) {
+                            Text(
+                                text = category.label,
+                                fontSize = 11.sp,
+                                fontWeight = if (isCatSel) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isCatSel) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Horizontal Topic Carousel Selector (Auto-scroll & 48.dp touch targets)
+                if (filteredTopics.isEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Tidak ada modul cocok.",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    selectedCategory = GuideCategory.ALL
+                                    searchQuery = ""
+                                }
+                                .testTag("guide_reset_filter_chip")
+                        ) {
+                            Text(
+                                text = "Reset Filter",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                } else {
+                    LazyRow(
+                        state = carouselListState,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(
+                            items = filteredTopics,
+                            key = { _, pair -> pair.second.id }
+                        ) { _, (originalIndex, topic) ->
+                            val isSelected = originalIndex == currentTopicIndex
+                            val isDone = state.completedGuides.contains(topic.id)
+
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) MaterialTheme.colorScheme.secondary else if (isDone) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { currentTopicIndex = originalIndex }
+                                    .testTag("guide_topic_chip_$originalIndex")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isDone && !isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                    }
+                                    Text(
+                                        text = "${originalIndex + 1}. ${topic.title.substringAfter(". ")}",
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -601,7 +1003,7 @@ fun InteractiveGuideScreen(
                             )
                             7 -> TopicModifyDeleteContent(onTryAction = { openModule(7, onNavigateBack) })
                             8 -> TopicAmilDirectoryContent(onTryAction = { openModule(8, onNavigateToAmilDirectory) })
-                            9 -> TopicRoomPersistenceContent(onTryAction = { openModule(9, onNavigateToSettings) })
+                            9 -> TopicRoomPersistenceContent(onTryAction = { openModule(9, onNavigateToBackupRestore) })
                             10 -> TopicFaraidhContent(onTryAction = { openModule(10, onNavigateToFaraidh) })
                             11 -> TopicQardhContent(onTryAction = { openModule(11, onNavigateToQardh) })
                             12 -> TopicZakatHubContent(onTryAction = { openModule(12, onNavigateToZakatHub) })
@@ -610,7 +1012,7 @@ fun InteractiveGuideScreen(
                             15 -> TopicIbadahGoalsContent(onTryAction = { openModule(15, onNavigateToIbadahGoals) })
                             16 -> TopicIslamicGroundingContent(onTryAction = { openModule(16, onNavigateToIslamicGrounding) })
                             17 -> TopicExportReportContent(onTryAction = { openModule(17, onNavigateToExportReport) })
-                            18 -> TopicRikazFiqihContent(onTryAction = { openModule(18, onNavigateToIslamicGrounding) })
+                            18 -> TopicRikazFiqihContent(onTryAction = { openModule(18, onNavigateToZakatHub) })
                             19 -> TopicAutomaticZakatContent(onTryAction = { openModule(19, onNavigateToIslamicGrounding) })
                             20 -> TopicGeminiAiFatwaContent(onTryAction = { openModule(20, onNavigateToIslamicGrounding) })
                             21 -> TopicRezekiNonTunaiContent(onTryAction = { openModule(21, onNavigateToAddTransaction) })
@@ -618,7 +1020,7 @@ fun InteractiveGuideScreen(
                             23 -> TopicDisplayModePrivacyContent(onTryAction = { openModule(23, onNavigateToSettings) })
                             24 -> TopicSliAnalyticsGuideContent(onTryAction = { openModule(24, onNavigateToAnalytics) })
                             25 -> TopicZakatReportGuideContent(onTryAction = { openModule(25, onNavigateToZakatReport) })
-                            26 -> TopicInfaqNotificationGuideContent(onTryAction = { openModule(26, onNavigateToSettings) })
+                            26 -> TopicInfaqNotificationGuideContent(onTryAction = { openModule(26, onNavigateToNotificationSettings) })
                             27 -> TopicBusinessZakatGuideContent(onTryAction = { openModule(27, onNavigateToBusinessZakat) })
                             28 -> TopicGoldAndShariahAuditGuideContent(
                                 onOpenGoldTracker = { openModule(28, onNavigateToGoldTracker) },
@@ -630,6 +1032,68 @@ fun InteractiveGuideScreen(
                             )
                             30 -> TopicReceiptArchiveGuideContent(onTryAction = { openModule(30, onNavigateToReceiptArchive) })
                             31 -> TopicWidgetsAndThemeGuideContent(onTryAction = { openModule(31, onNavigateToSettings) })
+                            32 -> TopicVersionHistoryGuideContent(onTryAction = { openModule(32, onNavigateToVersionHistory) })
+                            33 -> TopicTacticalRadarAndMeterGuideContent(
+                                onOpenDashboard = { openModule(33, onNavigateBack) },
+                                onOpenAnalytics = { openModule(33, onNavigateToAnalytics) }
+                            )
+                            34 -> TopicHaulCashflowProjectionGuideContent(
+                                onOpenHaulProjection = { openModule(34, onNavigateToHaulNisab) },
+                                onOpenRecurring = { openModule(34, onNavigateToRecurring) }
+                            )
+                            35 -> TopicSecurityAndForgotPinGuideContent(
+                                onOpenSecuritySettings = { openModule(35, onNavigateToSecuritySettings) }
+                            )
+                            36 -> TopicZakatCommoditiesGuideContent(
+                                onOpenZakatHub = { openModule(36, onNavigateToZakatHub) },
+                                onOpenZakatMaalAccount = { openModule(36, onNavigateToZakatReport) }
+                            )
+                            37 -> TopicHijriVaultIsolationGuideContent(
+                                onOpenVaultHistory = { openModule(37, onNavigateToVaultHistory) },
+                                onOpenZakatReport = { openModule(37, onNavigateToZakatReport) }
+                            )
+                            38 -> TopicFiqhLibraryAndBookmarksGuideContent(
+                                onTryAction = { openModule(38, onNavigateToIslamicGrounding) }
+                            )
+                            39 -> TopicHaulAndHijriBackgroundAlertsGuideContent(
+                                onTryAction = { openModule(39, onNavigateToNotificationSettings) }
+                            )
+                            40 -> TopicReconciliationAndHijriRecurringGuideContent(
+                                onOpenMultiWallet = { openModule(40, onNavigateToMultiWallet) },
+                                onOpenRecurring = { openModule(40, onNavigateToRecurring) }
+                            )
+                            41 -> TopicOcrCsvSplitGuideContent(
+                                onTryAction = { openModule(41, onNavigateToAddTransaction) }
+                            )
+                            42 -> TopicMultiCurrencyAndFamilySyncGuideContent(
+                                onOpenMultiWallet = { openModule(42, onNavigateToMultiWallet) },
+                                onOpenBackupRestore = { openModule(42, onNavigateToBackupRestore) }
+                            )
+                            43 -> TopicIbadahMomAnalyticsQuizGuideContent(
+                                onOpenIbadahObligations = { openModule(43, onNavigateToIbadahObligations) },
+                                onOpenAnalytics = { openModule(43, onNavigateToAnalytics) },
+                                onOpenIslamicGrounding = { openModule(43, onNavigateToIslamicGrounding) }
+                            )
+                            44 -> TopicV213ReportsBookmarksFamilyGuideContent(
+                                onOpenExportReport = { openModule(44, onNavigateToExportReport) },
+                                onOpenIslamicGrounding = { openModule(44, onNavigateToIslamicGrounding) },
+                                onOpenBackupRestore = { openModule(44, onNavigateToBackupRestore) }
+                            )
+                            45 -> TopicV214VoiceMarketFamilyWidgetsGuideContent(
+                                onOpenAddTransaction = { openModule(45, onNavigateToAddTransaction) },
+                                onOpenIslamicGrounding = { openModule(45, onNavigateToIslamicGrounding) },
+                                onOpenBackupRestore = { openModule(45, onNavigateToBackupRestore) }
+                            )
+                            46 -> TopicV215SearchAdaptiveFamilyWorkerFatwaGuideContent(
+                                onOpenDashboard = { openModule(46, onNavigateBack) },
+                                onOpenBackupRestore = { openModule(46, onNavigateToBackupRestore) },
+                                onOpenIslamicGrounding = { openModule(46, onNavigateToIslamicGrounding) }
+                            )
+                            47 -> TopicV216QrTwoPaneTtsSimulatorSyncGuideContent(
+                                onOpenAnalytics = { openModule(47, onNavigateToAnalytics) },
+                                onOpenBackupRestore = { openModule(47, onNavigateToBackupRestore) },
+                                onOpenIslamicGrounding = { openModule(47, onNavigateToIslamicGrounding) }
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))
@@ -637,17 +1101,18 @@ fun InteractiveGuideScreen(
                 }
             }
 
-            // 4. Bottom Sticky Navigation Controls
+            // 4. Bottom Sticky Navigation Controls (with navigationBarsPadding & 48.dp touch targets)
             Surface(
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (currentTopicIndex > 0) {
@@ -656,14 +1121,54 @@ fun InteractiveGuideScreen(
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-                            modifier = Modifier.testTag("guide_prev_button")
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("guide_prev_button")
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Sebelumnya", fontSize = 12.sp)
+                            Text("Kembali", fontSize = 12.sp)
                         }
-                    } else {
-                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isCurrentCompleted) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (isCurrentCompleted) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { markCurrentCompleted() }
+                            .testTag("guide_mark_complete_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "Status Selesai Modul",
+                                tint = if (isCurrentCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "${currentTopicIndex + 1}/${topics.size} ${if (isCurrentCompleted) "• Selesai" else "• Tandai"}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isCurrentCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     if (currentTopicIndex < topics.size - 1) {
@@ -675,10 +1180,13 @@ fun InteractiveGuideScreen(
                             },
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.testTag("guide_next_button")
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("guide_next_button")
                         ) {
-                            Text("Lanjut ke Modul ${currentTopicIndex + 2}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Lanjut", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.width(4.dp))
                             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     } else {
@@ -690,11 +1198,14 @@ fun InteractiveGuideScreen(
                             },
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                            modifier = Modifier.testTag("guide_finish_button")
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("guide_finish_button")
                         ) {
                             Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Selesai & Buka Aplikasi", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondary)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Selesai", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondary)
                         }
                     }
                 }
@@ -1727,7 +2238,7 @@ fun TopicRoomPersistenceContent(onTryAction: () -> Unit) {
             source = "Prinsip Hifzhul Mal (Menjaga Harta)",
             arabicText = "إِنَّ خَيْرَ مَنِ اسْتَأْجَرْتَ الْقَوِيُّ الْأَمِينُ",
             translation = "...Sesungguhnya orang yang paling baik yang kamu ambil untuk bekerja ialah orang yang kuat lagi dapat dipercaya (amanah).",
-            fiqhNote = "Menjaga keamanan catatan keuangan dan privasi data finansial keluarga adalah bagian integral dari maqashid syariah (hifzhul mal) agar terhindar dari kebocoran dan penyalahgunaan."
+            fiqhNote = "Menjaga keamanan catatan keuangan dan privasi data finansial keluarga adalah bagian integral dari maqashid syariah (hifzhul mal) agar terhindar dari kebocoran maupun kehilangan data."
         )
 
         Card(
@@ -1740,11 +2251,11 @@ fun TopicRoomPersistenceContent(onTryAction: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Jaminan Data Tersimpan Permanen (Room SQLite)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Arsitektur Room Double-Entry, AES-256 & Cloud", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 }
 
                 Text(
-                    text = "Amanah Ledger dibangun dengan arsitektur Offline-First yang andal. Seluruh mutasi jurnal, kantong rekening, target ibadah, dan pengaturan langsung disimpan secara permanen di database lokal SQLite Room.",
+                    text = "Amanah Ledger bekerja Offline-First di perangkat Anda dengan skema Room SQLite double-entry ternormalisasi (tabel accounts, transactions, dan entries yang wajib seimbang Debit = Kredit secara atomik). Tersedia cadangan lokal terenkripsi .amanah (AES-256-GCM) maupun sinkronisasi Cloud Firebase Firestore opsional lewat Google Sign-In.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 18.sp
@@ -1753,19 +2264,19 @@ fun TopicRoomPersistenceContent(onTryAction: () -> Unit) {
         }
 
         IslamicStepByStepCard(
-            title = "Fitur Keamanan & Penyimpanan Data:",
+            title = "Fitur Keamanan, Penyimpanan & Pemulihan Data:",
             steps = listOf(
-                "Semua transaksi otomatis tersimpan ke memori internal perangkat saat tombol simpan diklik.",
-                "Tidak ada data finansial Anda yang dikirim ke server pihak ketiga tanpa izin (100% aman dan privat).",
-                "Aplikasi tetap beroperasi optimal tanpa kuota internet atau saat mode pesawat aktif.",
-                "Gunakan fitur Ekspor Cadangan berkala di menu Pengaturan untuk mem-backup data ke file aman."
+                "Setiap mutasi tersimpan permanen di tabel Room SQLite lokal dan dicerminkan ke tabel akun ganda (accounts, transactions, entries).",
+                "Aplikasi tetap 100% fungsional secara offline tanpa koneksi internet maupun akses ke rekening bank.",
+                "Gunakan menu 'Cadangan Data & Restore' untuk membuat file cadangan .amanah terenkripsi AES-256-GCM dengan frasa sandi pilihan Anda.",
+                "Untuk sinkronisasi lintas perangkat, masuk menggunakan Google Sign-In lalu unggah atau pulihkan snapshot aman dari Firebase Firestore."
             )
         )
 
         IslamicQACard(
-            question = "Apakah data keuangan saya aman jika berganti perangkat hp?",
-            answer = "Aman. Anda dapat membuat file cadangan (backup export) dari menu Pengaturan, lalu memindahkannya ke perangkat baru dan memilih fitur Impor Cadangan untuk memulihkan seluruh mutasi keuangan tanpa ada yang hilang.",
-            reference = "Praktik Manajemen Risiko & Perlindungan Aset Digital"
+            question = "Apakah data keuangan saya aman jika berganti atau kehilangan perangkat HP?",
+            answer = "Aman. Anda dapat mengekspor berkas cadangan lokal terenkripsi (.amanah AES-256-GCM) atau menggunakan fitur Cloud Backup Firestore terautentikasi Google Sign-In di menu 'Cadangan Data & Restore', lalu memulihkan seluruh mutasi beserta struktur double-entry di perangkat baru.",
+            reference = "Praktik Manajemen Risiko, Skema Double-Entry & Perlindungan Aset Digital"
         )
 
         Button(
@@ -1776,11 +2287,11 @@ fun TopicRoomPersistenceContent(onTryAction: () -> Unit) {
         ) {
             Icon(Icons.Default.Security, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Buka Pengaturan & Status Database", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondary)
+            Text("Buka Cadangan Data, AES & Cloud", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondary)
         }
     }
 }
 
 private fun formatNumber(value: Double): String {
-    return NumberFormat.getNumberInstance(Locale("id", "ID")).format(value.toLong())
+    return AmanahFormatters.formatInteger(value.toLong())
 }

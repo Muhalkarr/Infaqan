@@ -1,90 +1,212 @@
 package com.example.ui.widget
 
-import android.app.PendingIntent
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
 import android.content.Context
-import android.content.Intent
-import android.widget.RemoteViews
-import com.example.MainActivity
-import com.example.R
-import com.example.core.database.AmanahDatabase
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import java.text.NumberFormat
-import java.util.Locale
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.LocalSize
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
+import androidx.glance.text.FontFamily
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 
-class CashSummaryWidgetProvider : AppWidgetProvider() {
+class CashSummaryWidgetProvider : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = CashSummaryGlanceWidget()
+}
 
-    override fun onUpdate(
+class CashSummaryGlanceWidget : GlanceAppWidget() {
+
+    companion object {
+        private val COMPACT_SIZE = DpSize(140.dp, 110.dp)
+        private val MEDIUM_SIZE = DpSize(220.dp, 120.dp)
+        private val EXPANDED_SIZE = DpSize(300.dp, 140.dp)
+    }
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(COMPACT_SIZE, MEDIUM_SIZE, EXPANDED_SIZE)
+    )
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val snapshot = AmanahWidgetSnapshotLoader.load(context)
+        provideContent {
+            CashSummaryContent(context = context, snapshot = snapshot)
+        }
+    }
+
+    @Composable
+    private fun CashSummaryContent(
         context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetIds: IntArray
+        snapshot: AmanahWidgetSnapshot
     ) {
-        val pendingIntentAdd = PendingIntent.getActivity(
-            context,
-            101,
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("NAVIGATE_TO", "ADD_TRANSACTION_EXPENSE")
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val size = LocalSize.current
+        val palette = snapshot.themePalette
+        val isWide = size.width >= 250.dp
+        val isCompact = size.width < 200.dp
+        val fontFamily = if (palette.isTactical) FontFamily.Monospace else FontFamily.SansSerif
+        val headerLabel = if (palette.isTactical) "SYS // KAS SYARIAH" else "Ringkasan Kas Syariah"
 
-        val pendingIntentOpen = PendingIntent.getActivity(
-            context,
-            102,
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("NAVIGATE_TO", "DASHBOARD")
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        for (appWidgetId in appWidgetIds) {
-            val views = RemoteViews(context.packageName, R.layout.widget_cash_summary).apply {
-                setOnClickPendingIntent(R.id.widget_cash_add_btn, pendingIntentAdd)
-                setOnClickPendingIntent(R.id.widget_cash_root, pendingIntentOpen)
-            }
-            appWidgetManager.updateAppWidget(appWidgetId, views)
+        val privacyLabel = when {
+            snapshot.isPinEnabled && snapshot.isSessionLocked -> "TERKUNCI"
+            snapshot.isMaskBalance -> "DISENSOR"
+            else -> "PRIVASI"
         }
 
-        // Asynchronously calculate total balance from local Room database
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val db = AmanahDatabase.getDatabase(context)
-                val entries = db.journalDao().getAllEntries()
-                var totalBalance = 0.0
-                val assetPrefixes = setOf("acc_cash", "acc_bank", "acc_ewallet", "acc_gold", "acc_savings", "acc_other_asset", "acc_bank_konven", "acc_bank_special")
-                for (entry in entries) {
-                    try {
-                        val arr = org.json.JSONArray(entry.linesJson)
-                        for (i in 0 until arr.length()) {
-                            val obj = arr.getJSONObject(i)
-                            val accId = obj.optString("accountId")
-                            if (assetPrefixes.contains(accId) || accId.startsWith("acc_wallet_") || accId.startsWith("acc_custom_")) {
-                                val debit = obj.optDouble("debit", 0.0)
-                                val credit = obj.optDouble("credit", 0.0)
-                                totalBalance += (debit - credit)
-                            }
-                        }
-                    } catch (_: Exception) {}
-                }
-                totalBalance = totalBalance.coerceAtLeast(0.0)
-                val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
-                val formattedBalance = "Rp ${nf.format(totalBalance.toLong())}"
+        WidgetOuterCard(
+            palette = palette,
+            onCardClick = launchScreenAction(context, "DASHBOARD")
+        ) {
+            // Top bar: Title + Privacy / Sync Pills
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = headerLabel,
+                    style = TextStyle(
+                        color = ColorProvider(palette.primary),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = fontFamily
+                    ),
+                    maxLines = 1,
+                    modifier = GlanceModifier.defaultWeight()
+                )
+                Spacer(modifier = GlanceModifier.width(6.dp))
+                WidgetBadgePill(
+                    text = privacyLabel,
+                    backgroundColor = if (snapshot.shouldMaskAmounts) palette.secondary.copy(alpha = 0.22f) else palette.surfaceVariant,
+                    textColor = if (snapshot.shouldMaskAmounts) palette.secondary else palette.textSecondary,
+                    isTactical = palette.isTactical,
+                    onClick = actionRunCallback<ToggleWidgetPrivacyAction>()
+                )
+            }
 
-                for (appWidgetId in appWidgetIds) {
-                    val views = RemoteViews(context.packageName, R.layout.widget_cash_summary).apply {
-                        setTextViewText(R.id.widget_cash_balance, formattedBalance)
-                        setOnClickPendingIntent(R.id.widget_cash_add_btn, pendingIntentAdd)
-                        setOnClickPendingIntent(R.id.widget_cash_root, pendingIntentOpen)
+            Spacer(modifier = GlanceModifier.height(6.dp))
+
+            // Primary Hero Balance
+            Text(
+                text = if (isCompact) "Total Aset" else "Total Aset Bersih (Non-Vault)",
+                style = TextStyle(
+                    color = ColorProvider(palette.textSecondary),
+                    fontSize = 10.sp,
+                    fontFamily = fontFamily
+                ),
+                maxLines = 1
+            )
+            Text(
+                text = snapshot.formatMoney(snapshot.totalAssets),
+                style = TextStyle(
+                    color = ColorProvider(palette.textPrimary),
+                    fontSize = if (isCompact) 17.sp else 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = fontFamily
+                ),
+                maxLines = 1
+            )
+
+            Spacer(modifier = GlanceModifier.height(6.dp))
+
+            // Cashflow + Vault mini telemetry strip
+            if (!isCompact) {
+                Row(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .background(ColorProvider(palette.surfaceVariant))
+                        .cornerRadius(if (palette.isTactical) 8.dp else 12.dp)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Text(
+                            text = if (palette.isTactical) "INFLOW BLN" else "Masuk Bln",
+                            style = TextStyle(color = ColorProvider(palette.textSecondary), fontSize = 9.sp, fontFamily = fontFamily),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = snapshot.formatSignedCompact(snapshot.monthlyIncome),
+                            style = TextStyle(color = ColorProvider(palette.primary), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily),
+                            maxLines = 1
+                        )
                     }
-                    appWidgetManager.updateAppWidget(appWidgetId, views)
+                    Spacer(modifier = GlanceModifier.width(6.dp))
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Text(
+                            text = if (palette.isTactical) "VAULT INFAQ" else "Vault Infaq",
+                            style = TextStyle(color = ColorProvider(palette.textSecondary), fontSize = 9.sp, fontFamily = fontFamily),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = snapshot.formatSignedCompact(snapshot.virtualInfaqVault),
+                            style = TextStyle(color = ColorProvider(palette.secondary), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily),
+                            maxLines = 1
+                        )
+                    }
+                    if (isWide) {
+                        Spacer(modifier = GlanceModifier.width(6.dp))
+                        Column(modifier = GlanceModifier.defaultWeight()) {
+                            Text(
+                                text = if (palette.isTactical) "BEBAN BLN" else "Keluar Bln",
+                                style = TextStyle(color = ColorProvider(palette.textSecondary), fontSize = 9.sp, fontFamily = fontFamily),
+                                maxLines = 1
+                            )
+                            Text(
+                                text = snapshot.formatSignedCompact(snapshot.monthlyExpense),
+                                style = TextStyle(color = ColorProvider(palette.warningAccent), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily),
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
-            } catch (_: Exception) {
-                // Ignore background widget fetch errors
+            }
+
+            Spacer(modifier = GlanceModifier.defaultWeight())
+            Spacer(modifier = GlanceModifier.height(6.dp))
+
+            // Quick Actions Row
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                WidgetActionButton(
+                    label = if (palette.isTactical) "+ CATAT" else "+ Transaksi",
+                    backgroundColor = palette.primary,
+                    textColor = palette.onPrimary,
+                    isTactical = palette.isTactical,
+                    onClick = launchScreenAction(context, "ADD_TRANSACTION_EXPENSE"),
+                    modifier = GlanceModifier.defaultWeight()
+                )
+                if (!isCompact) {
+                    Spacer(modifier = GlanceModifier.width(6.dp))
+                    WidgetActionButton(
+                        label = "Sync ${snapshot.lastUpdatedTimeText}",
+                        backgroundColor = palette.surfaceVariant,
+                        textColor = palette.textPrimary,
+                        borderColor = palette.border,
+                        isTactical = palette.isTactical,
+                        onClick = actionRunCallback<RefreshWidgetsAction>()
+                    )
+                }
             }
         }
     }

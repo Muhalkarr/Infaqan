@@ -26,15 +26,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.accounting.Account
 import com.example.core.state.AmanahLedgerUiState
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.AssetBlue
 import com.example.ui.theme.CyberNeonGreen
 import com.example.ui.theme.CyberTacticalGold
@@ -73,7 +74,7 @@ import java.text.NumberFormat
 import java.util.Locale
 
 private enum class BreakdownTab(val label: String, val icon: ImageVector) {
-    KASAB("Kasab (Aktif)", Icons.Default.TrendingUp),
+    KASAB("Kasab (Aktif)", Icons.AutoMirrored.Filled.TrendingUp),
     NON_KASAB("Non-Kasab", Icons.Default.MonetizationOn),
     EXPENSE("Pengeluaran", Icons.Default.ShoppingBag),
     SAVINGS("Aset & Infaq", Icons.Default.Savings)
@@ -89,7 +90,7 @@ fun CashflowBreakdownDetailCard(
     val cardShape = if (isTactical) CutCornerShape(8.dp) else RoundedCornerShape(16.dp)
     val pillShape = if (isTactical) CutCornerShape(4.dp) else RoundedCornerShape(8.dp)
 
-    val nf = remember { NumberFormat.getNumberInstance(Locale.GERMANY) }
+    val nf = remember { AmanahFormatters.numberFormat() }
 
     var selectedTab by remember { mutableStateOf(BreakdownTab.KASAB) }
     var isAsetBersihExpanded by remember { mutableStateOf(true) }
@@ -470,7 +471,7 @@ fun CashflowBreakdownDetailCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.HelpOutline,
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(20.dp)

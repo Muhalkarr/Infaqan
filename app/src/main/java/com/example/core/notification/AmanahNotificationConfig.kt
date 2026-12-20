@@ -1,8 +1,9 @@
 package com.example.core.notification
 
+import androidx.compose.runtime.Immutable
+import com.example.core.util.AmanahFormatters
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.NumberFormat
 import java.util.Locale
 
 enum class DebtNotificationScope(val title: String, val subtitle: String) {
@@ -24,6 +25,7 @@ enum class NotificationCategoryType(val id: String, val label: String) {
     INFAQ_VAULT("INFAQ_VAULT", "Penyaluran Virtual Infaq Vault")
 }
 
+@Immutable
 data class DailyInfaqReminderConfig(
     val enabled: Boolean = true,
     val hour: Int = 5,
@@ -39,6 +41,7 @@ data class DailyInfaqReminderConfig(
         String.format(Locale.US, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
 }
 
+@Immutable
 data class DebtReminderConfig(
     val enabled: Boolean = true,
     val hour: Int = 8,
@@ -61,6 +64,7 @@ data class DebtReminderConfig(
     }
 }
 
+@Immutable
 data class ZakatHaulReminderConfig(
     val enabled: Boolean = true,
     val hour: Int = 9,
@@ -83,8 +87,9 @@ data class ZakatHaulReminderConfig(
     }
 }
 
+@Immutable
 data class AmanahNotificationConfig(
-    val isMasterEnabled: Boolean = true,
+    val isMasterEnabled: Boolean = false,
     val quietHoursEnabled: Boolean = true,
     val quietStartHour: Int = 22,
     val quietStartMinute: Int = 0,
@@ -206,10 +211,7 @@ data class AmanahNotificationConfig(
         val AVAILABLE_DEBT_LEAD_DAYS = listOf(30, 14, 7, 3, 1, 0)
         val AVAILABLE_ZAKAT_LEAD_DAYS = listOf(30, 14, 7, 3, 1, 0)
 
-        fun formatRupiah(amount: Double): String {
-            val nf = NumberFormat.getIntegerInstance(Locale("id", "ID"))
-            return "Rp ${nf.format(amount.toLong())}"
-        }
+        fun formatRupiah(amount: Double): String = AmanahFormatters.formatRupiah(amount)
 
         fun fromJson(json: String?): AmanahNotificationConfig {
             if (json.isNullOrBlank()) return AmanahNotificationConfig()
@@ -285,7 +287,7 @@ data class AmanahNotificationConfig(
                 } else ZakatHaulReminderConfig()
 
                 AmanahNotificationConfig(
-                    isMasterEnabled = root.optBoolean("isMasterEnabled", true),
+                    isMasterEnabled = root.optBoolean("isMasterEnabled", false),
                     quietHoursEnabled = root.optBoolean("quietHoursEnabled", true),
                     quietStartHour = root.optInt("quietStartHour", 22).coerceIn(0, 23),
                     quietStartMinute = root.optInt("quietStartMinute", 0).coerceIn(0, 59),

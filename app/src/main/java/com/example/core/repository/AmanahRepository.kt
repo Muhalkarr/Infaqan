@@ -1,11 +1,17 @@
 package com.example.core.repository
 
+import com.example.core.accounting.Account
 import com.example.core.accounting.JournalEntry
 import com.example.core.budget.BudgetAllocation
 import com.example.core.budget.FinancialGoalMode
+import com.example.core.database.AccountBalanceProjection
 import com.example.core.database.AmanahDatabase
+import com.example.core.database.DoubleEntryMappers
 import com.example.core.database.EntityMappers
+import com.example.core.database.LedgerEntryEntity
 import com.example.core.database.SettingsEntity
+import com.example.core.database.TransactionWithEntries
+import com.example.core.database.TrialBalanceSummary
 import com.example.core.datastore.AppUserPreferences
 import com.example.core.datastore.DataStoreManager
 import com.example.core.ibadah.IbadahGoal
@@ -70,6 +76,24 @@ interface AmanahRepository {
     suspend fun saveAllTransactions(entries: List<JournalEntry>)
     suspend fun deleteTransaction(id: String)
     suspend fun clearAllTransactions()
+
+    // Normalized Double-Entry Ledger (tables: `accounts`, `transactions`, `entries`)
+    fun getLedgerAccountsFlow(): Flow<List<Account>>
+    suspend fun getLedgerAccounts(): List<Account>
+    suspend fun saveLedgerAccount(account: Account)
+    suspend fun saveAllLedgerAccounts(accounts: List<Account>)
+    suspend fun deleteLedgerAccount(accountId: String)
+    fun getNormalizedTransactionsWithEntriesFlow(): Flow<List<TransactionWithEntries>>
+    fun getLedgerEntriesForAccountFlow(accountId: String): Flow<List<LedgerEntryEntity>>
+    fun getAccountBalancesFlow(): Flow<List<AccountBalanceProjection>>
+    suspend fun getAccountBalances(): List<AccountBalanceProjection>
+    fun getTrialBalanceSummaryFlow(): Flow<TrialBalanceSummary>
+    suspend fun getTrialBalanceSummary(): TrialBalanceSummary
+    suspend fun postDoubleEntryTransaction(
+        entry: JournalEntry,
+        referenceNumber: String = "",
+        isPosted: Boolean = true
+    )
 
     // Room Persistent Budget Allocations
     fun getAllBudgetsFlow(): Flow<List<BudgetAllocation>>
@@ -414,18 +438,78 @@ class AmanahRepositoryImpl(
 
     override suspend fun saveTransaction(entry: JournalEntry) = withContext(ioDispatcher) {
         database.journalDao().insertOrUpdate(EntityMappers.toEntity(entry))
+        database.doubleEntryLedgerDao().mirrorJournalEntries(listOf(entry))
     }
 
     override suspend fun saveAllTransactions(entries: List<JournalEntry>) = withContext(ioDispatcher) {
         database.journalDao().insertAll(entries.map { EntityMappers.toEntity(it) })
+        database.doubleEntryLedgerDao().mirrorJournalEntries(entries)
     }
 
     override suspend fun deleteTransaction(id: String) = withContext(ioDispatcher) {
         database.journalDao().deleteById(id)
+        database.doubleEntryLedgerDao().deleteTransactionById(id)
     }
 
     override suspend fun clearAllTransactions() = withContext(ioDispatcher) {
         database.journalDao().clearAll()
+        database.doubleEntryLedgerDao().clearTransactionsAndEntries()
+    }
+
+    // Normalized Double-Entry Ledger Implementation
+    override fun getLedgerAccountsFlow(): Flow<List<Account>> =
+        database.doubleEntryLedgerDao().getActiveAccountsFlow().map { list ->
+            list.map { DoubleEntryMappers.toDomain(it) }
+        }.flowOn(ioDispatcher)
+
+    override suspend fun getLedgerAccounts(): List<Account> = withContext(ioDispatcher) {
+        database.doubleEntryLedgerDao().getAllAccounts().map { DoubleEntryMappers.toDomain(it) }
+    }
+
+    override suspend fun saveLedgerAccount(account: Account) = withContext(ioDispatcher) {
+        database.doubleEntryLedgerDao().upsertAccount(DoubleEntryMappers.toEntity(account))
+    }
+
+    override suspend fun saveAllLedgerAccounts(accounts: List<Account>) = withContext(ioDispatcher) {
+        database.doubleEntryLedgerDao().upsertAccounts(accounts.map { DoubleEntryMappers.toEntity(it) })
+    }
+
+    override suspend fun deleteLedgerAccount(accountId: String) = withContext(ioDispatcher) {
+        database.doubleEntryLedgerDao().deleteAccountById(accountId)
+    }
+
+    override fun getNormalizedTransactionsWithEntriesFlow(): Flow<List<TransactionWithEntries>> =
+        database.doubleEntryLedgerDao().getAllTransactionsWithEntriesFlow().flowOn(ioDispatcher)
+
+    override fun getLedgerEntriesForAccountFlow(accountId: String): Flow<List<LedgerEntryEntity>> =
+        database.doubleEntryLedgerDao().getEntriesForAccountFlow(accountId).flowOn(ioDispatcher)
+
+    override fun getAccountBalancesFlow(): Flow<List<AccountBalanceProjection>> =
+        database.doubleEntryLedgerDao().getAccountBalancesFlow().flowOn(ioDispatcher)
+
+    override suspend fun getAccountBalances(): List<AccountBalanceProjection> = withContext(ioDispatcher) {
+        database.doubleEntryLedgerDao().getAccountBalances()
+    }
+
+    override fun getTrialBalanceSummaryFlow(): Flow<TrialBalanceSummary> =
+        database.doubleEntryLedgerDao().getTrialBalanceSummaryFlow().flowOn(ioDispatcher)
+
+    override suspend fun getTrialBalanceSummary(): TrialBalanceSummary = withContext(ioDispatcher) {
+        database.doubleEntryLedgerDao().getTrialBalanceSummary()
+    }
+
+    override suspend fun postDoubleEntryTransaction(
+        entry: JournalEntry,
+        referenceNumber: String,
+        isPosted: Boolean
+    ) = withContext(ioDispatcher) {
+        val mapped = DoubleEntryMappers.toTransactionWithEntries(
+            entry = entry,
+            referenceNumber = referenceNumber,
+            isPosted = isPosted
+        )
+        database.doubleEntryLedgerDao().postDoubleEntryTransaction(mapped.transaction, mapped.entries)
+        database.journalDao().insertOrUpdate(EntityMappers.toEntity(entry))
     }
 
     // Budgets
@@ -616,6 +700,7 @@ class AmanahRepositoryImpl(
 
     override suspend fun resetAllAppData() = withContext(ioDispatcher) {
         database.journalDao().clearAll()
+        database.doubleEntryLedgerDao().clearTransactionsAndEntries()
         database.budgetDao().clearAll()
         database.walletDao().clearAll()
         database.ibadahGoalDao().clearAll()

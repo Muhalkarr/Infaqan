@@ -18,10 +18,12 @@ enum class Screen(
     INTERACTIVE_GUIDE("Panduan Syariah"),
     SECURITY_SETTINGS("Keamanan & PIN"),
     NOTIFICATION_SETTINGS("Pengaturan Notifikasi"),
+    VERSION_HISTORY("Riwayat Versi & Rilis"),
     CENTRAL_SETTINGS("Pengaturan Kas Mukmin"),
     MULTI_WALLET("Multi-Wallet Kas"),
     IBADAH_GOALS("Target Finansial dan Ibadah"),
     ZAKAT_HUB("Zakat Hub & Penyaluran"),
+    ZAKAT_MAAL_ACCOUNT("Nisab & Rekening Zakat"),
     ZAKAT_REPORT("Laporan Zakat Maal & Fitrah"),
     BACKUP_RESTORE("Cadangan & Pemulihan"),
     QARDH("Hutang Piutang Syariah"),
@@ -59,7 +61,8 @@ enum class Screen(
         isExperimental = true,
         experimentalNotice = "Pemindaian transaksi berbasis analisis heuristik otomatis untuk mendeteksi anomali syubhat atau riba. Keputusan akhir tetap pada ketelitian pengguna."
     ),
-    DUAL_CALENDAR("Kalender Hijriyah & Masehi");
+    DUAL_CALENDAR("Kalender Hijriyah & Masehi"),
+    IBADAH_OBLIGATIONS("Kewajiban Ibadah & Qurban");
 
     fun toRoute(): String = when (this) {
         DASHBOARD -> com.example.navigation.AmanahRoutes.DASHBOARD
@@ -75,10 +78,12 @@ enum class Screen(
         INTERACTIVE_GUIDE -> com.example.navigation.AmanahRoutes.INTERACTIVE_GUIDE
         SECURITY_SETTINGS -> com.example.navigation.AmanahRoutes.SECURITY_SETTINGS
         NOTIFICATION_SETTINGS -> com.example.navigation.AmanahRoutes.NOTIFICATION_SETTINGS
+        VERSION_HISTORY -> com.example.navigation.AmanahRoutes.VERSION_HISTORY
         CENTRAL_SETTINGS -> com.example.navigation.AmanahRoutes.CENTRAL_SETTINGS
         MULTI_WALLET -> com.example.navigation.AmanahRoutes.MULTI_WALLET
         IBADAH_GOALS -> com.example.navigation.AmanahRoutes.IBADAH_GOALS
         ZAKAT_HUB -> com.example.navigation.AmanahRoutes.ZAKAT_HUB
+        ZAKAT_MAAL_ACCOUNT -> com.example.navigation.AmanahRoutes.ZAKAT_MAAL_ACCOUNT
         ZAKAT_REPORT -> com.example.navigation.AmanahRoutes.ZAKAT_REPORT
         BACKUP_RESTORE -> com.example.navigation.AmanahRoutes.BACKUP_RESTORE
         QARDH -> com.example.navigation.AmanahRoutes.QARDH
@@ -93,6 +98,7 @@ enum class Screen(
         BUSINESS_ZAKAT -> com.example.navigation.AmanahRoutes.BUSINESS_ZAKAT
         SHARIAH_AUDIT -> com.example.navigation.AmanahRoutes.SHARIAH_AUDIT
         DUAL_CALENDAR -> com.example.navigation.AmanahRoutes.DUAL_CALENDAR
+        IBADAH_OBLIGATIONS -> com.example.navigation.AmanahRoutes.IBADAH_OBLIGATIONS
     }
 
     companion object {
@@ -110,10 +116,12 @@ enum class Screen(
             com.example.navigation.AmanahRoutes.INTERACTIVE_GUIDE -> INTERACTIVE_GUIDE
             com.example.navigation.AmanahRoutes.SECURITY_SETTINGS -> SECURITY_SETTINGS
             com.example.navigation.AmanahRoutes.NOTIFICATION_SETTINGS -> NOTIFICATION_SETTINGS
+            com.example.navigation.AmanahRoutes.VERSION_HISTORY -> VERSION_HISTORY
             com.example.navigation.AmanahRoutes.CENTRAL_SETTINGS -> CENTRAL_SETTINGS
             com.example.navigation.AmanahRoutes.MULTI_WALLET -> MULTI_WALLET
             com.example.navigation.AmanahRoutes.IBADAH_GOALS -> IBADAH_GOALS
             com.example.navigation.AmanahRoutes.ZAKAT_HUB, com.example.navigation.AmanahRoutes.INFAQ_VAULT -> ZAKAT_HUB
+            com.example.navigation.AmanahRoutes.ZAKAT_MAAL_ACCOUNT -> ZAKAT_MAAL_ACCOUNT
             com.example.navigation.AmanahRoutes.ZAKAT_REPORT -> ZAKAT_REPORT
             com.example.navigation.AmanahRoutes.BACKUP_RESTORE -> BACKUP_RESTORE
             com.example.navigation.AmanahRoutes.QARDH -> QARDH
@@ -128,6 +136,7 @@ enum class Screen(
             com.example.navigation.AmanahRoutes.BUSINESS_ZAKAT -> BUSINESS_ZAKAT
             com.example.navigation.AmanahRoutes.SHARIAH_AUDIT -> SHARIAH_AUDIT
             com.example.navigation.AmanahRoutes.DUAL_CALENDAR -> DUAL_CALENDAR
+            com.example.navigation.AmanahRoutes.IBADAH_OBLIGATIONS -> IBADAH_OBLIGATIONS
             else -> DASHBOARD
         }
     }

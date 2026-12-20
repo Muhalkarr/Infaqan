@@ -5,6 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.runtime.Immutable
+import com.example.core.util.AmanahFormatters
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,9 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import java.util.UUID
 
 enum class FeedbackType(val label: String, val iconName: String) {
@@ -28,6 +30,20 @@ enum class FeedbackStatus(val label: String) {
     SENT("Telah Terkirim")
 }
 
+@Immutable
+data class FeedbackComposerDraft(
+    val type: FeedbackType = FeedbackType.FEATURE_SUGGESTION,
+    val rating: Int = 5,
+    val message: String = "",
+    val contact: String = "",
+    val editingFeedbackId: String? = null,
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    val hasContent: Boolean
+        get() = message.isNotBlank() || contact.isNotBlank() || editingFeedbackId != null
+}
+
+@Immutable
 data class UserFeedback(
     val id: String = UUID.randomUUID().toString(),
     val type: FeedbackType,
@@ -40,24 +56,118 @@ data class UserFeedback(
     val updatedAt: Long = System.currentTimeMillis(),
     val revisionCount: Int = 0
 ) {
-    fun formattedDate(): String {
-        val sdf = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("id", "ID"))
-        return sdf.format(Date(timestamp))
-    }
+    fun formattedDate(): String = AmanahFormatters.formatDateTimeShort(Date(timestamp))
 
-    fun formattedUpdatedDate(): String {
-        val sdf = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("id", "ID"))
-        return sdf.format(Date(updatedAt))
-    }
+    fun formattedUpdatedDate(): String = AmanahFormatters.formatDateTimeShort(Date(updatedAt))
 }
 
 object FeedbackRepository {
     private const val FILE_NAME = "user_feedbacks.json"
+    private const val COMPOSER_DRAFT_FILE_NAME = "feedback_composer_draft.json"
     private const val DEV_EMAIL = "muhammadabdulkholikarrasyid@gmail.com"
     private const val DEV_NAME = "Muhalkarr"
 
     private val _feedbacksState = MutableStateFlow<List<UserFeedback>>(emptyList())
     val feedbacksState: StateFlow<List<UserFeedback>> = _feedbacksState.asStateFlow()
+
+    private val _composerDraftState = MutableStateFlow<FeedbackComposerDraft?>(null)
+    val composerDraftState: StateFlow<FeedbackComposerDraft?> = _composerDraftState.asStateFlow()
+
+    private val moshi by lazy { Moshi.Builder().build() }
+    private val draftMapAdapter by lazy {
+        val type = Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
+        moshi.adapter<Map<String, Any?>>(type)
+    }
+
+    fun composerDraftToJson(draft: FeedbackComposerDraft): String {
+        val map = mapOf(
+            "type" to draft.type.name,
+            "rating" to draft.rating.coerceIn(1, 5),
+            "message" to draft.message,
+            "contact" to draft.contact,
+            "editingFeedbackId" to (draft.editingFeedbackId ?: ""),
+            "updatedAt" to draft.updatedAt
+        )
+        return draftMapAdapter.toJson(map)
+    }
+
+    fun composerDraftFromJson(jsonStr: String?): FeedbackComposerDraft? {
+        if (jsonStr.isNullOrBlank()) return null
+        return try {
+            val map = draftMapAdapter.fromJson(jsonStr) ?: return null
+            val typeStr = (map["type"] as? String) ?: FeedbackType.FEATURE_SUGGESTION.name
+            val type = try {
+                FeedbackType.valueOf(typeStr)
+            } catch (_: Exception) {
+                FeedbackType.FEATURE_SUGGESTION
+            }
+            val ratingNum = (map["rating"] as? Number)?.toInt() ?: 5
+            val updatedAtNum = (map["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
+            val draft = FeedbackComposerDraft(
+                type = type,
+                rating = ratingNum.coerceIn(1, 5),
+                message = (map["message"] as? String).orEmpty(),
+                contact = (map["contact"] as? String).orEmpty(),
+                editingFeedbackId = (map["editingFeedbackId"] as? String)?.ifBlank { null },
+                updatedAt = updatedAtNum
+            )
+            if (draft.hasContent) draft else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveComposerDraft(context: Context, draft: FeedbackComposerDraft) {
+        saveComposerDraftToDir(context.filesDir, draft)
+    }
+
+    fun saveComposerDraftToDir(dir: File, draft: FeedbackComposerDraft) {
+        if (!draft.hasContent) {
+            clearComposerDraftInDir(dir)
+            return
+        }
+        val normalized = draft.copy(
+            rating = draft.rating.coerceIn(1, 5),
+            updatedAt = System.currentTimeMillis()
+        )
+        _composerDraftState.value = normalized
+        try {
+            File(dir, COMPOSER_DRAFT_FILE_NAME).writeText(composerDraftToJson(normalized))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadComposerDraft(context: Context): FeedbackComposerDraft? {
+        return loadComposerDraftFromDir(context.filesDir)
+    }
+
+    fun loadComposerDraftFromDir(dir: File): FeedbackComposerDraft? {
+        val file = File(dir, COMPOSER_DRAFT_FILE_NAME)
+        val loaded = if (file.exists()) {
+            try {
+                composerDraftFromJson(file.readText())
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+        _composerDraftState.value = loaded
+        return loaded
+    }
+
+    fun clearComposerDraft(context: Context) {
+        clearComposerDraftInDir(context.filesDir)
+    }
+
+    fun clearComposerDraftInDir(dir: File) {
+        _composerDraftState.value = null
+        try {
+            val file = File(dir, COMPOSER_DRAFT_FILE_NAME)
+            if (file.exists()) file.delete()
+        } catch (_: Exception) {
+        }
+    }
 
     fun loadAll(context: Context): List<UserFeedback> {
         val file = File(context.filesDir, FILE_NAME)
@@ -159,7 +269,7 @@ object FeedbackRepository {
         val stars = "★".repeat(feedback.rating) + "☆".repeat(5 - feedback.rating)
         val contactLine = if (!feedback.contact.isNullOrBlank()) "\n👤 Kontak/Pengirim: ${feedback.contact}" else ""
         return """
-📢 *MASUKAN PENGGUNA AMANAH LEDGER v2.6*
+📢 *MASUKAN PENGGUNA AMANAH LEDGER v${com.example.BuildConfig.VERSION_NAME}*
 ---------------------------------------
 📌 Kategori: ${feedback.type.label}
 ⭐ Rating Kepuasan: $stars (${feedback.rating}/5)$contactLine

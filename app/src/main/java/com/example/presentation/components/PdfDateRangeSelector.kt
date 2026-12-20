@@ -69,12 +69,11 @@ import com.example.core.report.PdfCalendarMode
 import com.example.core.report.PdfDateRange
 import com.example.core.report.PdfPeriodFilterHelper
 import com.example.core.state.AmanahLedgerUiState
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.ShareTechMonoFontFamily
 import com.example.ui.theme.isTactical
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 private enum class ActiveDatePickTarget { START, END }
 
@@ -97,7 +96,7 @@ fun PdfDateRangeCard(
     val todayHijri = remember(hijriOffset) {
         HijriCalendarEngine.fromGregorian(Date(), maghribHour = 24, manualOffsetDays = hijriOffset)
     }
-    val sdfShort = remember { SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")) }
+    val sdfShort = remember { AmanahFormatters.dateShortFormat() }
 
     val scopedPreview = remember(uiState.journalEntries, uiState.infaqDistributions, dateRange) {
         PdfPeriodFilterHelper.compute(uiState, dateRange)
@@ -564,7 +563,7 @@ fun HijriDatePickerDialog(
 
     val previewGregorian = remember(selectedYear, selectedMonth, clampedDay, hijriOffsetDays) {
         val g = HijriCalendarEngine.toGregorian(selectedYear, selectedMonth, clampedDay, hijriOffsetDays)
-        SimpleDateFormat("EEEE, dd MMMM yyyy", Locale("id", "ID")).format(g)
+        AmanahFormatters.formatDateFullDayLongMonth(g)
     }
     val previewHijri = HijriDate(selectedYear, selectedMonth, clampedDay)
 

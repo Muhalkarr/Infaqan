@@ -34,19 +34,21 @@ import com.example.core.shariah.HaulCalculationMethod
 import com.example.core.shariah.ShariahMazhab
 import com.example.core.shariah.ShariahRulesConfig
 import com.example.core.shariah.ZakatProfesiFormula
+import com.example.core.util.AmanahFormatters
 import com.example.core.wallet.WalletAccount
+import com.example.core.wallet.WalletCurrencyConfig
 import com.example.core.wallet.WalletMutationRecord
 import com.example.core.wallet.WalletType
+import com.example.core.zakat.ZakatCommoditiesState
+import com.example.core.zakat.ZakatReserveAutoConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -87,6 +89,9 @@ data class BackupPreferencesSnapshot(
     val shariahConfigJson: String = serializeShariahConfig(ShariahRulesConfig()),
     val featureVisibilityConfigJson: String = AppFeatureVisibilityConfig().toJson(),
     val pdfEditorialConfigJson: String = PdfEditorialConfig().toJson(),
+    val zakatReserveAutoConfigJson: String = ZakatReserveAutoConfig().toJson(),
+    val zakatCommoditiesJson: String = ZakatCommoditiesState().toJson(),
+    val walletCurrencyRatesJson: String = WalletCurrencyConfig().toJson(),
     val disabledExpenseAccountIds: Set<String> = emptySet(),
     val purifiedAuditEntryIds: Set<String> = emptySet()
 ) {
@@ -125,6 +130,9 @@ data class BackupPreferencesSnapshot(
         obj.put("shariahConfigJson", shariahConfigJson)
         obj.put("featureVisibilityConfigJson", featureVisibilityConfigJson)
         obj.put("pdfEditorialConfigJson", pdfEditorialConfigJson)
+        obj.put("zakatReserveAutoConfigJson", zakatReserveAutoConfigJson)
+        obj.put("zakatCommoditiesJson", zakatCommoditiesJson)
+        obj.put("walletCurrencyRatesJson", walletCurrencyRatesJson)
         obj.put("disabledExpenseAccountIds", JSONArray(disabledExpenseAccountIds.toList()))
         obj.put("purifiedAuditEntryIds", JSONArray(purifiedAuditEntryIds.toList()))
         return obj
@@ -266,6 +274,9 @@ data class BackupPreferencesSnapshot(
                     shariahConfigJson = obj.optString("shariahConfigJson", serializeShariahConfig(ShariahRulesConfig())),
                     featureVisibilityConfigJson = obj.optString("featureVisibilityConfigJson", AppFeatureVisibilityConfig().toJson()),
                     pdfEditorialConfigJson = obj.optString("pdfEditorialConfigJson", PdfEditorialConfig().toJson()),
+                    zakatReserveAutoConfigJson = obj.optString("zakatReserveAutoConfigJson", ZakatReserveAutoConfig().toJson()),
+                    zakatCommoditiesJson = obj.optString("zakatCommoditiesJson", ZakatCommoditiesState().toJson()),
+                    walletCurrencyRatesJson = obj.optString("walletCurrencyRatesJson", WalletCurrencyConfig().toJson()),
                     disabledExpenseAccountIds = disabledIds,
                     purifiedAuditEntryIds = purifiedIds
                 )
@@ -293,7 +304,7 @@ data class BackupManifest(
     val deviceName: String = "Perangkat Android",
     val checksum: String,
     val isPasswordProtected: Boolean,
-    val appVersion: String = "2.5.0",
+    val appVersion: String = com.example.BuildConfig.VERSION_NAME,
     val isCompatible: Boolean = true,
     val migrationApplied: Boolean = false
 ) {
@@ -369,7 +380,7 @@ object BackupEngine {
     }
 
     private fun formatIsoTimestamp(date: Date = Date()): String {
-        return SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(date)
+        return AmanahFormatters.formatIsoTimestamp(date)
     }
 
     fun calculateSha256(data: String): String {
@@ -617,6 +628,7 @@ object BackupEngine {
             dObj.put("receiptNumber", d.receiptNumber)
             dObj.put("notes", d.notes)
             dObj.put("isVerified", d.isVerified)
+            dObj.put("linkedJournalEntryId", d.linkedJournalEntryId)
             distArray.put(dObj)
         }
         dataJson.put("distributions", distArray)
@@ -712,7 +724,7 @@ object BackupEngine {
         val encodedPayload = Base64.encodeToString(encryptedBytes, Base64.NO_WRAP)
 
         rootJson.put("schemaVersion", CURRENT_SCHEMA_VERSION)
-        rootJson.put("appVersion", "2.5.0")
+        rootJson.put("appVersion", com.example.BuildConfig.VERSION_NAME)
         rootJson.put("appName", "Infaqan Syariah (Amanah Ledger)")
         rootJson.put("exportedAt", formatIsoTimestamp())
         rootJson.put("deviceName", deviceName)
@@ -1056,7 +1068,8 @@ object BackupEngine {
                         programName = dObj.optString("programName", "Penyaluran Mandiri"),
                         receiptNumber = dObj.optString("receiptNumber", ""),
                         notes = dObj.optString("notes", ""),
-                        isVerified = dObj.optBoolean("isVerified", true)
+                        isVerified = dObj.optBoolean("isVerified", true),
+                        linkedJournalEntryId = dObj.optString("linkedJournalEntryId", "")
                     )
                 )
             }

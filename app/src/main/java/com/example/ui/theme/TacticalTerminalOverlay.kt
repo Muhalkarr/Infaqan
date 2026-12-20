@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -26,13 +25,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,8 +44,8 @@ import androidx.compose.ui.unit.sp
 /**
  * Overlay Taktis Terminal Arknights / Stronghold Protocol
  * Menghadirkan:
- * 1. Garis CRT scanline retro-futuristik beranimasi halus.
- * 2. Garis siku neon taktis di 4 sudut layar (Tactical HUD Corner Brackets).
+ * 1. Garis CRT scanline retro-futuristik / Clean Lab grid yang di-cache via drawWithCache.
+ * 2. Garis siku neon taktis di 4 sudut layar (Tactical HUD Corner Brackets) dengan GPU graphicsLayer alpha.
  * 3. Indikator telemetry baris status protokol syariah.
  */
 @Composable
@@ -52,7 +55,7 @@ fun TacticalTerminalOverlay(
     content: @Composable () -> Unit
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "crt_scanline_anim")
-    val pulseGlow by infiniteTransition.animateFloat(
+    val pulseGlowState = infiniteTransition.animateFloat(
         initialValue = 0.35f,
         targetValue = 0.85f,
         animationSpec = infiniteRepeatable(
@@ -70,195 +73,185 @@ fun TacticalTerminalOverlay(
         // Konten utama aplikasi
         content()
 
-        // Tactical HUD & Background Grid Overlay
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val canvasWidth = size.width
-            val canvasHeight = size.height
-            val safeTopInset = statusBarTopPx + 8.dp.toPx()
-            val safeBottomInset = navBarBottomPx + 8.dp.toPx()
+        // Layer 1: Static Tactical Grid / Scanlines / Hex / Left Rail (cached per size & mode, zero per-frame work)
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val canvasWidth = size.width
+                    val canvasHeight = size.height
+                    val safeTopInset = statusBarTopPx + 8.dp.toPx()
+                    val safeBottomInset = navBarBottomPx + 8.dp.toPx()
 
-            if (isLight) {
-                // ==========================================
-                // RHINE LAB ARKNIGHTS // CLEAN LAB BACKGROUND
-                // ==========================================
-                // 1. Subtle Engineering Grid Lines (56.dp grid)
-                val gridStep = 56.dp.toPx()
-                val gridLineColor = Color(0xFF0A1412).copy(alpha = 0.032f)
-                val crosshairColor = Color(0xFF006D44).copy(alpha = 0.12f)
+                    if (isLight) {
+                        val gridStep = 56.dp.toPx()
+                        val gridLineColor = Color(0xFF0A1412).copy(alpha = 0.032f)
+                        val crosshairColor = Color(0xFF006D44).copy(alpha = 0.12f)
+                        val hexStrokeColor = Color(0xFF334944).copy(alpha = 0.045f)
+                        val obsidianCapColor = Color(0xFF0A1412).copy(alpha = 0.75f)
+                        val leftRailColor = Color(0xFF0A1412).copy(alpha = 0.24f)
 
-                var x = gridStep
-                while (x < canvasWidth) {
-                    drawLine(
-                        color = gridLineColor,
-                        start = Offset(x, 0f),
-                        end = Offset(x, canvasHeight),
-                        strokeWidth = 1f
-                    )
-                    x += gridStep
-                }
+                        val gridPath = Path().apply {
+                            var x = gridStep
+                            while (x < canvasWidth) {
+                                moveTo(x, 0f)
+                                lineTo(x, canvasHeight)
+                                x += gridStep
+                            }
+                            var y = gridStep
+                            while (y < canvasHeight) {
+                                moveTo(0f, y)
+                                lineTo(canvasWidth, y)
+                                y += gridStep
+                            }
+                        }
 
-                var y = gridStep
-                while (y < canvasHeight) {
-                    drawLine(
-                        color = gridLineColor,
-                        start = Offset(0f, y),
-                        end = Offset(canvasWidth, y),
-                        strokeWidth = 1f
-                    )
-                    y += gridStep
-                }
-
-                // 2. Faint Hexagonal / Molecular Lab Watermark (Right Side Margin - Rhine Lab signature)
-                val hexRadius = 18.dp.toPx()
-                val hexStrokeColor = Color(0xFF334944).copy(alpha = 0.045f)
-                val hexCenters = listOf(
-                    Offset(canvasWidth - 36.dp.toPx(), 130.dp.toPx()),
-                    Offset(canvasWidth - 64.dp.toPx(), 146.dp.toPx()),
-                    Offset(canvasWidth - 36.dp.toPx(), 162.dp.toPx()),
-                    Offset(canvasWidth - 28.dp.toPx(), canvasHeight - 170.dp.toPx()),
-                    Offset(canvasWidth - 56.dp.toPx(), canvasHeight - 154.dp.toPx())
-                )
-                hexCenters.forEach { c ->
-                    val hexPath = androidx.compose.ui.graphics.Path()
-                    for (vertex in 0..5) {
-                        val angle = Math.toRadians((60 * vertex - 30).toDouble())
-                        val vx = c.x + hexRadius * kotlin.math.cos(angle).toFloat()
-                        val vy = c.y + hexRadius * kotlin.math.sin(angle).toFloat()
-                        if (vertex == 0) hexPath.moveTo(vx, vy) else hexPath.lineTo(vx, vy)
-                    }
-                    hexPath.close()
-                    drawPath(
-                        path = hexPath,
-                        color = hexStrokeColor,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2f)
-                    )
-                }
-
-                // 3. Rhine Lab Precision Crosshairs (+) at key grid intersections
-                val crossSize = 3.5.dp.toPx()
-                var crossX = gridStep * 2
-                while (crossX < canvasWidth) {
-                    var crossY = gridStep * 3
-                    while (crossY < canvasHeight) {
-                        drawLine(
-                            color = crosshairColor,
-                            start = Offset(crossX - crossSize, crossY),
-                            end = Offset(crossX + crossSize, crossY),
-                            strokeWidth = 1.3f
+                        val hexRadius = 18.dp.toPx()
+                        val hexCenters = listOf(
+                            Offset(canvasWidth - 36.dp.toPx(), 130.dp.toPx()),
+                            Offset(canvasWidth - 64.dp.toPx(), 146.dp.toPx()),
+                            Offset(canvasWidth - 36.dp.toPx(), 162.dp.toPx()),
+                            Offset(canvasWidth - 28.dp.toPx(), canvasHeight - 170.dp.toPx()),
+                            Offset(canvasWidth - 56.dp.toPx(), canvasHeight - 154.dp.toPx())
                         )
-                        drawLine(
-                            color = crosshairColor,
-                            start = Offset(crossX, crossY - crossSize),
-                            end = Offset(crossX, crossY + crossSize),
-                            strokeWidth = 1.3f
-                        )
-                        crossY += gridStep * 4
+                        val hexPath = Path().apply {
+                            hexCenters.forEach { c ->
+                                for (vertex in 0..5) {
+                                    val angle = Math.toRadians((60 * vertex - 30).toDouble())
+                                    val vx = c.x + hexRadius * kotlin.math.cos(angle).toFloat()
+                                    val vy = c.y + hexRadius * kotlin.math.sin(angle).toFloat()
+                                    if (vertex == 0) moveTo(vx, vy) else lineTo(vx, vy)
+                                }
+                                close()
+                            }
+                        }
+
+                        val crossSize = 3.5.dp.toPx()
+                        val crosshairPath = Path().apply {
+                            var crossX = gridStep * 2
+                            while (crossX < canvasWidth) {
+                                var crossY = gridStep * 3
+                                while (crossY < canvasHeight) {
+                                    moveTo(crossX - crossSize, crossY)
+                                    lineTo(crossX + crossSize, crossY)
+                                    moveTo(crossX, crossY - crossSize)
+                                    lineTo(crossX, crossY + crossSize)
+                                    crossY += gridStep * 4
+                                }
+                                crossX += gridStep * 3
+                            }
+                        }
+
+                        val leftAxisX = 5.dp.toPx()
+                        val topSafe = safeTopInset + 6.dp.toPx()
+                        val bottomSafe = (canvasHeight - safeBottomInset - 6.dp.toPx()).coerceAtLeast(topSafe + 40.dp.toPx())
+                        val leftRailPath = Path().apply {
+                            moveTo(leftAxisX, topSafe)
+                            lineTo(leftAxisX, bottomSafe)
+                            var tickY = topSafe + 40.dp.toPx()
+                            val tickEnd = leftAxisX + 3.dp.toPx()
+                            while (tickY < bottomSafe - 24.dp.toPx()) {
+                                moveTo(leftAxisX, tickY)
+                                lineTo(tickEnd, tickY)
+                                tickY += 72.dp.toPx()
+                            }
+                        }
+
+                        val limeTopLeft = Offset(leftAxisX - 2.dp.toPx(), topSafe + 24.dp.toPx())
+                        val limeSize = Size(5.dp.toPx(), 10.dp.toPx())
+                        val anchorTopLeft = Offset(leftAxisX - 1.5.dp.toPx(), bottomSafe - 10.dp.toPx())
+                        val anchorSize = Size(4.dp.toPx(), 10.dp.toPx())
+
+                        val bracketLen = 20.dp.toPx()
+                        val strokeW = 2.dp.toPx()
+                        val insetX = 8.dp.toPx()
+                        val topInsetY = safeTopInset
+                        val bottomInsetY = safeBottomInset
+
+                        onDrawBehind {
+                            drawPath(gridPath, color = gridLineColor, style = Stroke(width = 1f))
+                            drawPath(hexPath, color = hexStrokeColor, style = Stroke(width = 1.2f))
+                            drawPath(crosshairPath, color = crosshairColor, style = Stroke(width = 1.3f))
+                            drawPath(leftRailPath, color = leftRailColor, style = Stroke(width = 1.5f))
+                            drawRect(color = Color(0xFF84CC16), topLeft = limeTopLeft, size = limeSize)
+                            drawRect(color = Color(0xFF0A1412).copy(alpha = 0.7f), topLeft = anchorTopLeft, size = anchorSize)
+
+                            // Static vertical corner caps (obsidian)
+                            drawLine(obsidianCapColor, Offset(insetX, topInsetY), Offset(insetX, topInsetY + bracketLen), strokeW, StrokeCap.Square)
+                            drawLine(obsidianCapColor, Offset(canvasWidth - insetX, topInsetY), Offset(canvasWidth - insetX, topInsetY + bracketLen), strokeW, StrokeCap.Square)
+                            drawLine(obsidianCapColor, Offset(insetX, canvasHeight - bottomInsetY - bracketLen), Offset(insetX, canvasHeight - bottomInsetY), strokeW, StrokeCap.Square)
+                            drawLine(obsidianCapColor, Offset(canvasWidth - insetX, canvasHeight - bottomInsetY - bracketLen), Offset(canvasWidth - insetX, canvasHeight - bottomInsetY), strokeW, StrokeCap.Square)
+                        }
+                    } else {
+                        val step = 4.dp.toPx()
+                        val scanlineColor = Color(0xFF00FF9D).copy(alpha = 0.025f)
+                        val scanlinePath = Path().apply {
+                            var currentY = 0f
+                            while (currentY < canvasHeight) {
+                                moveTo(0f, currentY)
+                                lineTo(canvasWidth, currentY)
+                                currentY += step
+                            }
+                        }
+
+                        onDrawBehind {
+                            drawPath(scanlinePath, color = scanlineColor, style = Stroke(width = 1f))
+                        }
                     }
-                    crossX += gridStep * 3
                 }
+        )
 
-                // 4. Rhine Lab Left Structural Axis Line with Obsidian Calibration Ticks & Lime Pip
-                val leftAxisX = 5.dp.toPx()
-                val topSafe = safeTopInset + 6.dp.toPx()
-                val bottomSafe = (canvasHeight - safeBottomInset - 6.dp.toPx()).coerceAtLeast(topSafe + 40.dp.toPx())
-                drawLine(
-                    color = Color(0xFF0A1412).copy(alpha = 0.24f),
-                    start = Offset(leftAxisX, topSafe),
-                    end = Offset(leftAxisX, bottomSafe),
-                    strokeWidth = 1.5f
-                )
-                // Calibration tick marks along left structural rail
-                var tickY = topSafe + 40.dp.toPx()
-                while (tickY < bottomSafe - 24.dp.toPx()) {
-                    drawLine(
-                        color = Color(0xFF0A1412).copy(alpha = 0.25f),
-                        start = Offset(leftAxisX, tickY),
-                        end = Offset(leftAxisX + 3.dp.toPx(), tickY),
-                        strokeWidth = 1f
-                    )
-                    tickY += 72.dp.toPx()
+        // Layer 2: Animated Tactical Corner HUD Brackets (GPU-only alpha update, zero draw invalidation)
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val pulse = pulseGlowState.value
+                    alpha = if (isLight) (0.6f + pulse * 0.35f).coerceAtMost(1f) else pulse * 0.75f
                 }
-                // Acid Lime Indicator pip on structural axis (Rhine Lab signature)
-                drawRect(
-                    color = Color(0xFF84CC16),
-                    topLeft = Offset(leftAxisX - 2.dp.toPx(), topSafe + 24.dp.toPx()),
-                    size = androidx.compose.ui.geometry.Size(5.dp.toPx(), 10.dp.toPx())
-                )
-                // Small Obsidian Anchor Block at bottom-left structural end
-                drawRect(
-                    color = Color(0xFF0A1412).copy(alpha = 0.7f),
-                    topLeft = Offset(leftAxisX - 1.5.dp.toPx(), bottomSafe - 10.dp.toPx()),
-                    size = androidx.compose.ui.geometry.Size(4.dp.toPx(), 10.dp.toPx())
-                )
+                .drawWithCache {
+                    val canvasWidth = size.width
+                    val canvasHeight = size.height
+                    val safeTopInset = statusBarTopPx + 8.dp.toPx()
+                    val safeBottomInset = navBarBottomPx + 8.dp.toPx()
+                    val strokeW = 2.dp.toPx()
+                    val insetX = 8.dp.toPx()
 
-                // 5. Tactical Corner HUD Brackets ┌ ┐ └ ┘ (inset cleanly below status bar & above nav bar)
-                val bracketLen = 20.dp.toPx()
-                val bracketColor = Color(0xFF006D44).copy(alpha = (0.6f + pulseGlow * 0.35f).coerceAtMost(1f))
-                val obsidianCapColor = Color(0xFF0A1412).copy(alpha = 0.75f)
-                val strokeW = 2.dp.toPx()
-                val insetX = 8.dp.toPx()
-                val topInsetY = safeTopInset
-                val bottomInsetY = safeBottomInset
+                    if (isLight) {
+                        val bracketLen = 20.dp.toPx()
+                        val bracketColor = Color(0xFF006D44)
+                        val topInsetY = safeTopInset
+                        val bottomInsetY = safeBottomInset
 
-                // Top-Left ┌
-                drawLine(bracketColor, Offset(insetX, topInsetY), Offset(insetX + bracketLen, topInsetY), strokeW, StrokeCap.Square)
-                drawLine(obsidianCapColor, Offset(insetX, topInsetY), Offset(insetX, topInsetY + bracketLen), strokeW, StrokeCap.Square)
+                        onDrawBehind {
+                            drawLine(bracketColor, Offset(insetX, topInsetY), Offset(insetX + bracketLen, topInsetY), strokeW, StrokeCap.Square)
+                            drawLine(bracketColor, Offset(canvasWidth - insetX - bracketLen, topInsetY), Offset(canvasWidth - insetX, topInsetY), strokeW, StrokeCap.Square)
+                            drawLine(bracketColor, Offset(insetX, canvasHeight - bottomInsetY), Offset(insetX + bracketLen, canvasHeight - bottomInsetY), strokeW, StrokeCap.Square)
+                            drawLine(bracketColor, Offset(canvasWidth - insetX - bracketLen, canvasHeight - bottomInsetY), Offset(canvasWidth - insetX, canvasHeight - bottomInsetY), strokeW, StrokeCap.Square)
+                        }
+                    } else {
+                        val bracketLen = 22.dp.toPx()
+                        val bracketColor = Color(0xFF00FF9D)
+                        val topY = safeTopInset
+                        val bottomY = (canvasHeight - safeBottomInset).coerceAtLeast(topY + bracketLen + 4.dp.toPx())
 
-                // Top-Right ┐
-                drawLine(bracketColor, Offset(canvasWidth - insetX - bracketLen, topInsetY), Offset(canvasWidth - insetX, topInsetY), strokeW, StrokeCap.Square)
-                drawLine(obsidianCapColor, Offset(canvasWidth - insetX, topInsetY), Offset(canvasWidth - insetX, topInsetY + bracketLen), strokeW, StrokeCap.Square)
-
-                // Bottom-Left └
-                drawLine(bracketColor, Offset(insetX, canvasHeight - bottomInsetY), Offset(insetX + bracketLen, canvasHeight - bottomInsetY), strokeW, StrokeCap.Square)
-                drawLine(obsidianCapColor, Offset(insetX, canvasHeight - bottomInsetY - bracketLen), Offset(insetX, canvasHeight - bottomInsetY), strokeW, StrokeCap.Square)
-
-                // Bottom-Right ┘
-                drawLine(bracketColor, Offset(canvasWidth - insetX - bracketLen, canvasHeight - bottomInsetY), Offset(canvasWidth - insetX, canvasHeight - bottomInsetY), strokeW, StrokeCap.Square)
-                drawLine(obsidianCapColor, Offset(canvasWidth - insetX, canvasHeight - bottomInsetY - bracketLen), Offset(canvasWidth - insetX, canvasHeight - bottomInsetY), strokeW, StrokeCap.Square)
-
-            } else {
-                // ==========================================
-                // DARK CYBER TERMINAL SCANLINES & BRACKETS
-                // ==========================================
-                val step = 4.dp.toPx()
-                var currentY = 0f
-                val scanlineColor = Color(0xFF00FF9D).copy(alpha = 0.025f)
-
-                while (currentY < canvasHeight) {
-                    drawLine(
-                        color = scanlineColor,
-                        start = Offset(0f, currentY),
-                        end = Offset(canvasWidth, currentY),
-                        strokeWidth = 1f
-                    )
-                    currentY += step
+                        onDrawBehind {
+                            // Top-Left ┌
+                            drawLine(bracketColor, Offset(insetX, topY), Offset(insetX + bracketLen, topY), strokeW, StrokeCap.Square)
+                            drawLine(bracketColor, Offset(insetX, topY), Offset(insetX, topY + bracketLen), strokeW, StrokeCap.Square)
+                            // Top-Right ┐
+                            drawLine(bracketColor, Offset(canvasWidth - insetX - bracketLen, topY), Offset(canvasWidth - insetX, topY), strokeW, StrokeCap.Square)
+                            drawLine(bracketColor, Offset(canvasWidth - insetX, topY), Offset(canvasWidth - insetX, topY + bracketLen), strokeW, StrokeCap.Square)
+                            // Bottom-Left └
+                            drawLine(bracketColor, Offset(insetX, bottomY), Offset(insetX + bracketLen, bottomY), strokeW, StrokeCap.Square)
+                            drawLine(bracketColor, Offset(insetX, bottomY - bracketLen), Offset(insetX, bottomY), strokeW, StrokeCap.Square)
+                            // Bottom-Right ┘
+                            drawLine(bracketColor, Offset(canvasWidth - insetX - bracketLen, bottomY), Offset(canvasWidth - insetX, bottomY), strokeW, StrokeCap.Square)
+                            drawLine(bracketColor, Offset(canvasWidth - insetX, bottomY - bracketLen), Offset(canvasWidth - insetX, bottomY), strokeW, StrokeCap.Square)
+                        }
+                    }
                 }
-
-                // Tactical Corner HUD Brackets ┌ ┐ └ ┘ (respecting status bar & navigation bar insets)
-                val bracketLen = 22.dp.toPx()
-                val bracketColor = Color(0xFF00FF9D).copy(alpha = pulseGlow * 0.75f)
-                val strokeW = 2.dp.toPx()
-                val insetX = 8.dp.toPx()
-                val topY = safeTopInset
-                val bottomY = (canvasHeight - safeBottomInset).coerceAtLeast(topY + bracketLen + 4.dp.toPx())
-
-                // Top-Left ┌
-                drawLine(bracketColor, Offset(insetX, topY), Offset(insetX + bracketLen, topY), strokeW, StrokeCap.Square)
-                drawLine(bracketColor, Offset(insetX, topY), Offset(insetX, topY + bracketLen), strokeW, StrokeCap.Square)
-
-                // Top-Right ┐
-                drawLine(bracketColor, Offset(canvasWidth - insetX - bracketLen, topY), Offset(canvasWidth - insetX, topY), strokeW, StrokeCap.Square)
-                drawLine(bracketColor, Offset(canvasWidth - insetX, topY), Offset(canvasWidth - insetX, topY + bracketLen), strokeW, StrokeCap.Square)
-
-                // Bottom-Left └
-                drawLine(bracketColor, Offset(insetX, bottomY), Offset(insetX + bracketLen, bottomY), strokeW, StrokeCap.Square)
-                drawLine(bracketColor, Offset(insetX, bottomY - bracketLen), Offset(insetX, bottomY), strokeW, StrokeCap.Square)
-
-                // Bottom-Right ┘
-                drawLine(bracketColor, Offset(canvasWidth - insetX - bracketLen, bottomY), Offset(canvasWidth - insetX, bottomY), strokeW, StrokeCap.Square)
-                drawLine(bracketColor, Offset(canvasWidth - insetX, bottomY - bracketLen), Offset(canvasWidth - insetX, bottomY), strokeW, StrokeCap.Square)
-            }
-        }
+        )
     }
 }
 

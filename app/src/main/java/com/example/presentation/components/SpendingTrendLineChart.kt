@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,12 +20,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,25 +56,155 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.accounting.JournalEntry
 import com.example.core.budget.BudgetAllocation
+import com.example.core.calendar.HijriCalendarEngine
+import com.example.core.calendar.HijriDate
+import com.example.core.report.PdfCalendarMode
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.EmeraldDark
-import com.example.ui.theme.White38
-import com.example.ui.theme.White60
-import com.example.ui.theme.White70
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 import kotlin.math.max
-import kotlin.math.min
 
+@Immutable
 data class MonthlyDataPoint(
-    val monthIndex: Int, // 0..11
+    val monthIndex: Int, // 0..11 (Masehi) or 1..12 (Hijriyah)
     val monthLabel: String,
     val incomeAmount: Double,
     val expenseAmount: Double,
-    val budgetLimit: Double
+    val budgetLimit: Double,
+    val fullPeriodLabel: String = monthLabel,
+    val year: Int = 0
 )
+
+object TrendChartAggregator {
+    val HIJRI_SHORT_NAMES = listOf(
+        "Muh", "Saf", "Rab I", "Rab II",
+        "Jum I", "Jum II", "Raj", "Sya'b",
+        "Ram", "Syw", "Dzulq", "Dzulh"
+    )
+
+    fun buildSixMonthTrend(
+        journalEntries: List<JournalEntry>,
+        budgets: List<BudgetAllocation>,
+        calendarMode: PdfCalendarMode = PdfCalendarMode.MASEHI,
+        hijriOffsetDays: Int = 0,
+        anchorDate: Date = Date()
+    ): List<MonthlyDataPoint> {
+        val list = mutableListOf<MonthlyDataPoint>()
+        val totalBudget = budgets.sumOf { it.monthlyLimit }
+
+        if (calendarMode == PdfCalendarMode.HIJRIYAH) {
+            val anchorHijri = HijriCalendarEngine.fromGregorian(
+                date = anchorDate,
+                manualOffsetDays = hijriOffsetDays
+            )
+            for (i in 5 downTo 0) {
+                var targetMonth = anchorHijri.month - i
+                var targetYear = anchorHijri.year
+                while (targetMonth <= 0) {
+                    targetMonth += 12
+                    targetYear -= 1
+                }
+                val shortLabel = HIJRI_SHORT_NAMES.getOrElse(targetMonth - 1) { "Bln $targetMonth" }
+                val fullName = HijriDate.monthNames.getOrElse(targetMonth - 1) { "Bulan $targetMonth" }
+                val fullPeriodLabel = "$fullName $targetYear H"
+
+                var income = 0.0
+                var expense = 0.0
+
+                for (entry in journalEntries) {
+                    val (entryHYear, entryHMonth) = if (entry.hijriYear > 0 && entry.hijriMonth in 1..12) {
+                        entry.hijriYear to entry.hijriMonth
+                    } else {
+                        val h = HijriCalendarEngine.fromGregorian(
+                            date = entry.gregorianDate,
+                            manualOffsetDays = hijriOffsetDays
+                        )
+                        h.year to h.month
+                    }
+
+                    if (entryHYear == targetYear && entryHMonth == targetMonth) {
+                        val (inc, exp) = extractIncomeAndExpense(entry)
+                        income += inc
+                        expense += exp
+                    }
+                }
+
+                list.add(
+                    MonthlyDataPoint(
+                        monthIndex = targetMonth,
+                        monthLabel = shortLabel,
+                        incomeAmount = income,
+                        expenseAmount = expense,
+                        budgetLimit = totalBudget,
+                        fullPeriodLabel = fullPeriodLabel,
+                        year = targetYear
+                    )
+                )
+            }
+        } else {
+            val cal = Calendar.getInstance().apply { time = anchorDate }
+
+            for (i in 5 downTo 0) {
+                val mCal = Calendar.getInstance().apply {
+                    time = cal.time
+                    add(Calendar.MONTH, -i)
+                }
+                val mIdx = mCal.get(Calendar.MONTH)
+                val yIdx = mCal.get(Calendar.YEAR)
+                val shortLabel = AmanahFormatters.formatMonthShort(mCal.time)
+                val fullPeriodLabel = "${AmanahFormatters.formatMonthYear(mCal.time)} M"
+
+                var income = 0.0
+                var expense = 0.0
+
+                for (entry in journalEntries) {
+                    val eCal = Calendar.getInstance().apply { time = entry.gregorianDate }
+                    if (eCal.get(Calendar.MONTH) == mIdx && eCal.get(Calendar.YEAR) == yIdx) {
+                        val (inc, exp) = extractIncomeAndExpense(entry)
+                        income += inc
+                        expense += exp
+                    }
+                }
+
+                list.add(
+                    MonthlyDataPoint(
+                        monthIndex = mIdx,
+                        monthLabel = shortLabel,
+                        incomeAmount = income,
+                        expenseAmount = expense,
+                        budgetLimit = totalBudget,
+                        fullPeriodLabel = fullPeriodLabel,
+                        year = yIdx
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    private fun extractIncomeAndExpense(entry: JournalEntry): Pair<Double, Double> {
+        return if (entry.transactionType == "INFLOW") {
+            val inc = entry.lines.filter {
+                it.accountId.startsWith("rev_") || it.accountId.startsWith("inc_") ||
+                    it.accountId.startsWith("acc_sal") || it.accountId.startsWith("acc_trade") ||
+                    it.accountId.startsWith("acc_gift")
+            }.sumOf { it.credit }.let { if (it > 0) it else entry.totalDebit }
+            inc to 0.0
+        } else if (entry.transactionType == "EXPENSE") {
+            val expDebit = entry.lines.filter {
+                it.accountId.startsWith("exp_") || it.accountId.startsWith("cons_") ||
+                    it.accountId.startsWith("acc_living") || it.accountId.startsWith("acc_trans") ||
+                    it.accountId.startsWith("acc_util") || it.accountId.startsWith("acc_edu") ||
+                    it.accountId.startsWith("acc_health") || it.accountId.startsWith("acc_other_exp")
+            }.sumOf { it.debit }
+            val exp = if (expDebit > 0) expDebit else entry.totalDebit
+            0.0 to exp
+        } else {
+            0.0 to 0.0
+        }
+    }
+}
 
 @Composable
 fun SpendingTrendLineChart(
@@ -75,61 +212,25 @@ fun SpendingTrendLineChart(
     budgets: List<BudgetAllocation>,
     isMasked: Boolean = false,
     isTactical: Boolean = false,
+    calendarMode: PdfCalendarMode = PdfCalendarMode.MASEHI,
+    hijriOffsetDays: Int = 0,
+    anchorDate: Date = Date(),
+    onCalendarModeChange: ((PdfCalendarMode) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val numberFormat = remember {
-        NumberFormat.getNumberInstance(Locale("id", "ID")).apply {
-            maximumFractionDigits = 0
-        }
-    }
+    val numberFormat = remember { AmanahFormatters.integerFormat() }
 
-    // Build past 6 months of data
-    val monthlyData = remember(journalEntries, budgets) {
-        val list = mutableListOf<MonthlyDataPoint>()
-        val cal = Calendar.getInstance()
-        val totalBudget = budgets.sumOf { it.monthlyLimit }
+    var activeCalendarMode by remember(calendarMode) { mutableStateOf(calendarMode) }
+    var selectedPointIndex by remember { mutableStateOf<Int?>(null) }
 
-        for (i in 5 downTo 0) {
-            val mCal = Calendar.getInstance().apply {
-                time = cal.time
-                add(Calendar.MONTH, -i)
-            }
-            val mIdx = mCal.get(Calendar.MONTH)
-            val yIdx = mCal.get(Calendar.YEAR)
-            val label = SimpleDateFormat("MMM", Locale("id", "ID")).format(mCal.time)
-
-            var income = 0.0
-            var expense = 0.0
-
-            for (entry in journalEntries) {
-                val eCal = Calendar.getInstance().apply { time = entry.gregorianDate }
-                if (eCal.get(Calendar.MONTH) == mIdx && eCal.get(Calendar.YEAR) == yIdx) {
-                    if (entry.transactionType == "INFLOW") {
-                        income += entry.lines.filter { it.accountId.startsWith("rev_") || it.accountId.startsWith("inc_") || it.accountId.startsWith("acc_sal") || it.accountId.startsWith("acc_trade") || it.accountId.startsWith("acc_gift") }.sumOf { it.credit }
-                            .let { if (it > 0) it else entry.totalDebit }
-                    } else if (entry.transactionType == "EXPENSE") {
-                        // Strict check: Only count expense accounts, never include TRANSFER or balance movements
-                        val expDebit = entry.lines.filter { 
-                            it.accountId.startsWith("exp_") || it.accountId.startsWith("cons_") || it.accountId.startsWith("acc_living") ||
-                            it.accountId.startsWith("acc_trans") || it.accountId.startsWith("acc_util") || it.accountId.startsWith("acc_edu") ||
-                            it.accountId.startsWith("acc_health") || it.accountId.startsWith("acc_other_exp")
-                        }.sumOf { it.debit }
-                        expense += if (expDebit > 0) expDebit else entry.totalDebit
-                    }
-                }
-            }
-
-            list.add(
-                MonthlyDataPoint(
-                    monthIndex = mIdx,
-                    monthLabel = label,
-                    incomeAmount = income,
-                    expenseAmount = expense,
-                    budgetLimit = totalBudget
-                )
-            )
-        }
-        list
+    val monthlyData = remember(journalEntries, budgets, activeCalendarMode, hijriOffsetDays, anchorDate) {
+        TrendChartAggregator.buildSixMonthTrend(
+            journalEntries = journalEntries,
+            budgets = budgets,
+            calendarMode = activeCalendarMode,
+            hijriOffsetDays = hijriOffsetDays,
+            anchorDate = anchorDate
+        )
     }
 
     val maxAmount = remember(monthlyData) {
@@ -139,7 +240,7 @@ fun SpendingTrendLineChart(
 
     val animationProgress = remember { Animatable(0f) }
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-    LaunchedEffect(journalEntries.size) {
+    LaunchedEffect(journalEntries.size, activeCalendarMode, anchorDate) {
         animationProgress.snapTo(0f)
         animationProgress.animateTo(
             targetValue = 1f,
@@ -147,9 +248,7 @@ fun SpendingTrendLineChart(
         )
     }
 
-    var selectedPointIndex by remember { mutableStateOf<Int?>(null) }
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-    val chartPointInnerColor = MaterialTheme.colorScheme.surface
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val errorColor = MaterialTheme.colorScheme.error
@@ -169,13 +268,13 @@ fun SpendingTrendLineChart(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header: Title & Legends
+            // Header: Title & Mode Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Tren Pengeluaran & Pendapatan",
                         fontWeight = FontWeight.Bold,
@@ -183,11 +282,13 @@ fun SpendingTrendLineChart(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Visualisasi 6 Bulan Terakhir & Batas Anggaran",
+                        text = "Visualisasi 6 Bulan ${activeCalendarMode.label} Terakhir & Batas Anggaran",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Surface(
                     shape = badgeShape,
@@ -195,11 +296,59 @@ fun SpendingTrendLineChart(
                     border = androidx.compose.foundation.BorderStroke(1.dp, primaryColor.copy(alpha = 0.4f))
                 ) {
                     Text(
-                        text = "Realtime D3/Graph",
+                        text = activeCalendarMode.label.uppercase(),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = primaryColor,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Dual-calendar Toggle Chips (Masehi / Hijriyah)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PdfCalendarMode.entries.forEach { mode ->
+                    val selected = activeCalendarMode == mode
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            if (activeCalendarMode != mode) {
+                                activeCalendarMode = mode
+                                selectedPointIndex = null
+                                onCalendarModeChange?.invoke(mode)
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.CalendarMonth,
+                                contentDescription = "Mode Kalender ${mode.label}",
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Kalender ${mode.label}",
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        shape = badgeShape,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = primaryColor.copy(alpha = 0.16f),
+                            selectedLabelColor = primaryColor,
+                            selectedLeadingIconColor = primaryColor
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag(
+                                if (mode == PdfCalendarMode.HIJRIYAH) "trend_chart_mode_hijri"
+                                else "trend_chart_mode_masehi"
+                            )
                     )
                 }
             }
@@ -234,20 +383,22 @@ fun SpendingTrendLineChart(
                     shape = badgeShape,
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("trend_chart_tooltip")
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "Bulan ${point.monthLabel}:",
+                            text = "Bulan ${point.fullPeriodLabel}:",
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.secondary
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Text(
                                 text = if (isMasked) "Masuk: Rp •••" else "Masuk: Rp ${numberFormat.format(point.incomeAmount)}",
                                 fontSize = 11.sp,
@@ -266,7 +417,6 @@ fun SpendingTrendLineChart(
             }
 
             val axisTextColorArgb = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
-            val canvasGridColorArgb = gridColor.toArgb()
 
             // Interactive Line Chart Canvas
             Box(
@@ -279,25 +429,25 @@ fun SpendingTrendLineChart(
                         .fillMaxSize()
                         .pointerInput(monthlyData) {
                             detectTapGestures { offset ->
-                                val stepX = size.width / (monthlyData.size - 1).coerceAtLeast(1)
-                                val tappedIndex = ((offset.x + stepX / 2f) / stepX).toInt().coerceIn(0, monthlyData.size - 1)
+                                val hPad = 18.dp.toPx()
+                                val usableW = (size.width - hPad * 2f).coerceAtLeast(1f)
+                                val stepX = usableW / (monthlyData.size - 1).coerceAtLeast(1)
+                                val tappedIndex = (((offset.x - hPad) + stepX / 2f) / stepX)
+                                    .toInt()
+                                    .coerceIn(0, monthlyData.size - 1)
                                 selectedPointIndex = tappedIndex
                             }
                         }
                 ) {
                     val width = size.width
                     val height = size.height
+                    val horizontalPadding = 18.dp.toPx()
+                    val usableWidth = (width - horizontalPadding * 2f).coerceAtLeast(1f)
                     val paddingBottom = 26.dp.toPx()
                     val paddingTop = 12.dp.toPx()
                     val chartHeight = height - paddingBottom - paddingTop
                     val count = monthlyData.size
-                    val stepX = if (count > 1) width / (count - 1) else width
-
-                    // 1. Draw Grid Lines & Y-Axis values
-                    val gridPaint = android.graphics.Paint().apply {
-                        color = canvasGridColorArgb
-                        strokeWidth = 1f
-                    }
+                    val stepX = if (count > 1) usableWidth / (count - 1) else usableWidth
                     val labelPaint = android.graphics.Paint().apply {
                         color = axisTextColorArgb
                         textSize = 24f
@@ -333,7 +483,7 @@ fun SpendingTrendLineChart(
                     val expensePoints = mutableListOf<Offset>()
 
                     for (i in 0 until count) {
-                        val x = i * stepX
+                        val x = horizontalPadding + i * stepX
                         val item = monthlyData[i]
 
                         val normIncome = (item.incomeAmount / maxAmount).toFloat().coerceIn(0f, 1f) * animationProgress.value

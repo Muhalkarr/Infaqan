@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,8 +33,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -41,6 +43,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,11 +57,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,8 +88,7 @@ import com.example.core.gold.GoldPricePoint
 import com.example.core.state.AmanahLedgerViewModel
 import com.example.presentation.components.ExperimentalBadge
 import com.example.presentation.components.ExperimentalNoticeCard
-import java.text.NumberFormat
-import java.util.Locale
+import com.example.core.util.AmanahFormatters
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,17 +99,17 @@ fun GoldNisabTrackerScreen(
     onOpenDrawer: () -> Unit
 ) {
     val context = LocalContext.current
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         GoldPriceManager.init(context)
     }
 
-    val goldPrice by GoldPriceManager.goldPriceFlow.collectAsState()
-    val history by GoldPriceManager.historyFlow.collectAsState()
+    val goldPrice by GoldPriceManager.goldPriceFlow.collectAsStateWithLifecycle()
+    val history by GoldPriceManager.historyFlow.collectAsStateWithLifecycle()
     val conversions = remember(goldPrice) { GoldPriceManager.getClassicConversions(goldPrice) }
 
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = AmanahFormatters.numberFormat()
 
     // Live liquid cash calculation across all active wallets
     val liveCashBalance = remember(state.accounts, state.journalEntries) {
@@ -119,6 +124,9 @@ fun GoldNisabTrackerScreen(
 
     var showEditPriceDialog by remember { mutableStateOf(false) }
     var editPriceInput by remember { mutableStateOf("") }
+    var isSyncingGoldOnline by remember { mutableStateOf(false) }
+    var goldSyncMeta by remember { mutableStateOf(com.example.core.gold.OnlineMarketRateSync.getGoldSyncMeta(context)) }
+    val goldSyncScope = rememberCoroutineScope()
 
     // Interactive Converter State
     var converterInputText by remember { mutableStateOf("1") }
@@ -242,10 +250,96 @@ fun GoldNisabTrackerScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(Icons.Default.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                                    Text("SK BAZNAS 1/2024", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                                    Text(goldSyncMeta.lastSource.take(20), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                 }
                             }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val syncLabel = if (goldSyncMeta.lastSyncedAtMillis > 0L) {
+                                "Sinkron terakhir: ${AmanahFormatters.formatDateTimeShort(goldSyncMeta.lastSyncedAtMillis)}"
+                            } else {
+                                "Mode manual offline aktif"
+                            }
+                            Text(syncLabel, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(
+                                onClick = {
+                                    if (!isSyncingGoldOnline) {
+                                        isSyncingGoldOnline = true
+                                        goldSyncScope.launch {
+                                            val result = com.example.core.gold.OnlineMarketRateSync.fetchLatestGoldPricePerGramIdr(context)
+                                            isSyncingGoldOnline = false
+                                            result.onSuccess { newPrice ->
+                                                GoldPriceManager.updateGoldPrice(context, newPrice, source = "Sinkron Online XAU")
+                                                viewModel.updateGoldPrice(newPrice)
+                                                goldSyncMeta = com.example.core.gold.OnlineMarketRateSync.getGoldSyncMeta(context)
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    "Harga emas diperbarui: Rp ${nf.format(newPrice.toLong())}/gram",
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            }.onFailure {
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    "Gagal sinkron online. Tetap menggunakan harga manual offline.",
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isSyncingGoldOnline,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("sync_gold_online_button")
+                            ) {
+                                if (isSyncingGoldOnline) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Default.Sync, contentDescription = "Sinkron emas online", modifier = Modifier.size(14.dp))
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isSyncingGoldOnline) "Menyinkron..." else "Sinkron Online", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        var workerCfg by remember {
+                            mutableStateOf(com.example.core.worker.MarketAndApprovalSyncWorker.loadConfig(context))
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "Sinkron Emas Harian Otomatis",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Perbarui harga emas di latar belakang saat online (opsional).",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = workerCfg.autoSyncGoldDaily,
+                                onCheckedChange = { enabled ->
+                                    workerCfg = com.example.core.worker.MarketAndApprovalSyncWorker.updateConfig(
+                                        context = context,
+                                        autoSyncGoldDaily = enabled,
+                                        notifyPendingApprovals = workerCfg.notifyPendingApprovals
+                                    )
+                                },
+                                modifier = Modifier.testTag("toggle_auto_gold_daily_sync")
+                            )
                         }
                     }
                 }
@@ -266,7 +360,7 @@ fun GoldNisabTrackerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Default.ShowChart, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                 Text("Tren Harga Emas Terkini", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             }
                             Text("7 Titik Terakhir", fontSize = 10.sp, color = MaterialTheme.colorScheme.secondary)
@@ -557,7 +651,7 @@ fun GoldTrendChart(
     val minPrice = prices.minOrNull() ?: 1_000_000.0
     val maxPrice = prices.maxOrNull() ?: 2_000_000.0
     val range = (maxPrice - minPrice).coerceAtLeast(10_000.0)
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = AmanahFormatters.numberFormat()
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(

@@ -21,12 +21,11 @@ import com.example.core.infaq.InfaqCalculationType
 import com.example.core.infaq.InfaqReminderFrequency
 import com.example.core.infaq.InfaqRule
 import com.example.core.infaq.InfaqVaultReminderConfig
+import com.example.core.util.AmanahFormatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -212,15 +211,14 @@ class InfaqVaultReminderWorker(
             }
 
             val rules: List<InfaqRule> = db.infaqRuleDao().getAll().map { EntityMappers.toDomain(it) }
-            val nf = NumberFormat.getIntegerInstance(Locale("id", "ID"))
-            val formattedBalance = nf.format(vaultBalance.toLong())
+            val formattedBalance = AmanahFormatters.formatInteger(vaultBalance)
 
             val rulesSummary = if (rules.isNotEmpty()) {
                 val ruleDescriptions = rules.take(3).joinToString(" • ") { rule ->
                     val detail = when (rule.calculationType) {
                         InfaqCalculationType.PERCENTAGE -> "${String.format(Locale.US, "%.1f", rule.rate * 100).removeSuffix(".0")}%"
-                        InfaqCalculationType.ROUND_UP -> "Round-Up Rp ${nf.format(rule.roundUpStep.toLong())}"
-                        InfaqCalculationType.FLAT -> "Tetap Rp ${nf.format(rule.fixedAmount.toLong())}"
+                        InfaqCalculationType.ROUND_UP -> "Round-Up Rp ${AmanahFormatters.formatInteger(rule.roundUpStep)}"
+                        InfaqCalculationType.FLAT -> "Tetap Rp ${AmanahFormatters.formatInteger(rule.fixedAmount)}"
                         InfaqCalculationType.RIKAZ -> "20% Rikaz"
                         InfaqCalculationType.SYUBHAT -> "100% Syubhat"
                     }
@@ -319,10 +317,9 @@ class InfaqVaultReminderWorker(
             // Idempotency guard: prevent duplicate auto-recurring payouts in the same schedule period
             val existingRecurring = db.infaqDistributionDao().getAll()
                 .filter { it.programName == "Auto-Recurring Infaq Vault" }
-            val dayKeyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            val todayKey = dayKeyFmt.format(now)
+            val todayKey = AmanahFormatters.formatIsoDateKey(now)
             val alreadyRanInPeriod = when (config.frequency) {
-                InfaqReminderFrequency.DAILY -> existingRecurring.any { dayKeyFmt.format(Date(it.distributionDateMillis)) == todayKey }
+                InfaqReminderFrequency.DAILY -> existingRecurring.any { AmanahFormatters.formatIsoDateKey(Date(it.distributionDateMillis)) == todayKey }
                 InfaqReminderFrequency.WEEKLY -> existingRecurring.any { (now.time - it.distributionDateMillis) < (6L * 24L * 3600L * 1000L) }
             }
             if (alreadyRanInPeriod) {
@@ -381,7 +378,7 @@ class InfaqVaultReminderWorker(
             val hijri = HijriCalendarEngine.fromGregorian(now)
             val journalId = UUID.randomUUID().toString()
             val distId = "dist_rec_${UUID.randomUUID().toString().take(8)}"
-            val receiptNo = "REC-AUTO-${SimpleDateFormat("yyyyMMdd", Locale.US).format(now)}-${(1000..9999).random()}"
+            val receiptNo = "REC-AUTO-${AmanahFormatters.formatCompactYmd(now)}-${(1000..9999).random()}"
 
             val lines = listOf(
                 JournalLine(accountId = "acc_vault", debit = amount, credit = 0.0),
@@ -421,6 +418,7 @@ class InfaqVaultReminderWorker(
             )
 
             db.journalDao().insertOrUpdate(EntityMappers.toEntity(entry))
+            db.doubleEntryLedgerDao().mirrorJournalEntries(listOf(entry))
             db.infaqDistributionDao().insertOrUpdate(EntityMappers.toEntity(distRecord))
             AppDebugLogger.i("InfaqVaultReminderWorker", "Auto-Recurring Infaq Vault Berhasil Dieksekusi: Rp ${amount.toLong()} dari $sourceAccountId ke ${config.recurringTargetAsnaf}")
         }

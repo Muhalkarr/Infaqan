@@ -1,6 +1,8 @@
 package com.example.core.report
 
-import org.json.JSONObject
+import androidx.compose.runtime.Immutable
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
 
 /**
  * Preset gaya bahasa & redaksi dokumen PDF agar pengguna tidak terpaku pada
@@ -35,8 +37,45 @@ enum class PdfEditorialStyle(
 }
 
 /**
+ * Preset periode bawaan (default) yang otomatis diterapkan setiap kali pengguna
+ * membuka menu Ekspor Laporan atau mengekspor PDF cepat.
+ */
+enum class PdfDefaultDatePreset(
+    val label: String,
+    val shortLabel: String
+) {
+    ALL_TIME("Semua Waktu", "Semua Waktu"),
+    THIS_MONTH_MASEHI("Bulan Ini (Masehi)", "Bulan Ini"),
+    LAST_30_DAYS("30 Hari Terakhir", "30 Hari"),
+    THIS_YEAR_MASEHI("Tahun Ini (Masehi)", "Tahun Ini"),
+    THIS_MONTH_HIJRI("Bulan Ini (Hijriah)", "Bulan Hijriah"),
+    THIS_YEAR_HIJRI("Tahun Ini (Hijriah)", "Tahun Hijriah");
+
+    fun toPdfDateRange(
+        hijriOffset: Int = 0,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PdfDateRange {
+        return when (this) {
+            ALL_TIME -> PdfDateRange.allTime(PdfCalendarMode.MASEHI)
+            THIS_MONTH_MASEHI -> PdfDateRange.forCurrentGregorianMonth(hijriOffset, nowMillis)
+            LAST_30_DAYS -> PdfDateRange.forLast30Days(hijriOffset, nowMillis)
+            THIS_YEAR_MASEHI -> PdfDateRange.forCurrentGregorianYear(hijriOffset, nowMillis)
+            THIS_MONTH_HIJRI -> PdfDateRange.forCurrentHijriMonth(hijriOffset, nowMillis)
+            THIS_YEAR_HIJRI -> {
+                val h = com.example.core.calendar.HijriCalendarEngine.fromGregorian(
+                    date = java.util.Date(nowMillis),
+                    maghribHour = 24,
+                    manualOffsetDays = hijriOffset
+                )
+                PdfDateRange.forHijriYear(h.year, hijriOffset)
+            }
+        }
+    }
+}
+
+/**
  * Daftar bagian konten yang dapat dinamai ulang atau dipilih/disembunyikan
- * oleh pengguna sebelum mengekspor PDF.
+ * oleh pengguna sebagai default isi laporan PDF.
  */
 enum class PdfSectionKey(
     val labelInEditor: String,
@@ -147,15 +186,84 @@ enum class PdfSectionKey(
     }
 }
 
+/**
+ * Preset cepat default isi laporan PDF agar pengguna cukup memilih 1 kali sesuai
+ * kebutuhan dokumennya (lengkap, ringkas kas, ZISWAF, atau audit buku besar).
+ */
+enum class PdfContentPreset(
+    val title: String,
+    val shortLabel: String,
+    val description: String,
+    val includedSections: Set<PdfSectionKey>,
+    val includeExecutiveKpis: Boolean = true,
+    val includeJournalDebitCreditDetail: Boolean = true
+) {
+    LENGKAP(
+        title = "Lengkap Semua (13 Bagian)",
+        shortLabel = "Lengkap",
+        description = "Sertakan seluruh 13 bagian laporan, 4 kartu KPI, dan detail akun Debit/Kredit.",
+        includedSections = PdfSectionKey.entries.toSet(),
+        includeExecutiveKpis = true,
+        includeJournalDebitCreditDetail = true
+    ),
+    RINGKAS_KAS(
+        title = "Ringkas Kas & Anggaran",
+        shortLabel = "Ringkas Kas",
+        description = "Fokus pada saldo dompet, pemasukan/pengeluaran, anggaran, hutang-piutang & ringkasan transaksi.",
+        includedSections = setOf(
+            PdfSectionKey.WALLETS,
+            PdfSectionKey.CASHFLOW_KASAB,
+            PdfSectionKey.BUDGETS,
+            PdfSectionKey.QARDH_HASAN,
+            PdfSectionKey.JOURNAL_LEDGER
+        ),
+        includeExecutiveKpis = true,
+        includeJournalDebitCreditDetail = false
+    ),
+    FOKUS_ZISWAF(
+        title = "Fokus Zakat, Infaq & Ibadah",
+        shortLabel = "ZISWAF",
+        description = "Saldo kas, analisa SLI, 4 jenis zakat, Sedekah Subuh, Rezeki Non-Tunai, 8 Asnaf & target ibadah.",
+        includedSections = setOf(
+            PdfSectionKey.WALLETS,
+            PdfSectionKey.SLI_ANALYSIS,
+            PdfSectionKey.ZAKAT_MAAL_FITRAH,
+            PdfSectionKey.ZAKAT_PROFESI_PERNIAGAAN,
+            PdfSectionKey.SEDEKAH_SUBUH,
+            PdfSectionKey.REZEKI_NON_TUNAI,
+            PdfSectionKey.ASNAF_DISTRIBUTION,
+            PdfSectionKey.IBADAH_GOALS
+        ),
+        includeExecutiveKpis = true,
+        includeJournalDebitCreditDetail = true
+    ),
+    AUDIT_LEDGER(
+        title = "Audit & Buku Besar",
+        shortLabel = "Audit",
+        description = "Saldo kas, arus kas, analisa SLI, aturan otomatis, skor audit & buku besar Debit/Kredit.",
+        includedSections = setOf(
+            PdfSectionKey.WALLETS,
+            PdfSectionKey.CASHFLOW_KASAB,
+            PdfSectionKey.SLI_ANALYSIS,
+            PdfSectionKey.RULES_RECURRING_AUDIT,
+            PdfSectionKey.JOURNAL_LEDGER
+        ),
+        includeExecutiveKpis = true,
+        includeJournalDebitCreditDetail = true
+    )
+}
+
+@Immutable
 data class PdfSectionCustomization(
     val included: Boolean = true,
     val customTitle: String = ""
 )
 
 /**
- * Konfigurasi lengkap kostumisasi redaksi & penamaan konten PDF.
- * Nilai string kosong berarti menggunakan redaksi bersih sesuai preset aktif.
+ * Konfigurasi lengkap default isi, opsi detail, redaksi & penamaan konten PDF.
+ * Disimpan permanen di DataStore & ikut dicadangkan di BackupEngine.
  */
+@Immutable
 data class PdfEditorialConfig(
     val stylePreset: PdfEditorialStyle = PdfEditorialStyle.SIMPLE_FORMAL,
     val documentTitleOverride: String = "",
@@ -168,6 +276,17 @@ data class PdfEditorialConfig(
     val closingNote: String = "",
     val includeHijriDate: Boolean = true,
     val includeExecutiveKpis: Boolean = true,
+    // Opsi default isi & detail PDF
+    val defaultDateRangePreset: PdfDefaultDatePreset = PdfDefaultDatePreset.ALL_TIME,
+    val maxJournalEntries: Int = 0, // 0 = semua entri dalam periode
+    val includeJournalDebitCreditDetail: Boolean = true,
+    val includeZeroBalanceWallets: Boolean = true,
+    val includeQuranHadithQuotes: Boolean = true,
+    val includeHijriVaultBreakdown: Boolean = true,
+    val includeCommodityAuditHistory: Boolean = true,
+    val includeReconciliationSummary: Boolean = true,
+    val includeIbadahObligationsSummary: Boolean = true,
+    val includeMultiCurrencySummary: Boolean = true,
     // Kustomisasi istilah arus kas & KPI
     val kasabLabel: String = "",
     val nonKasabLabel: String = "",
@@ -275,6 +394,53 @@ data class PdfEditorialConfig(
         return if (numberPrefix.isNotBlank()) "$numberPrefix $rawTitle" else rawTitle
     }
 
+    fun withSectionIncluded(key: PdfSectionKey, included: Boolean): PdfEditorialConfig {
+        val current = sectionCustomizations[key] ?: PdfSectionCustomization()
+        val updated = sectionCustomizations.toMutableMap()
+        if (included && current.customTitle.isBlank()) {
+            updated.remove(key)
+        } else {
+            updated[key] = current.copy(included = included)
+        }
+        return copy(sectionCustomizations = updated)
+    }
+
+    fun withAllSectionsIncluded(included: Boolean): PdfEditorialConfig {
+        val updated = mutableMapOf<PdfSectionKey, PdfSectionCustomization>()
+        for (key in PdfSectionKey.entries) {
+            val existingTitle = sectionCustomizations[key]?.customTitle.orEmpty()
+            if (!included || existingTitle.isNotBlank()) {
+                updated[key] = PdfSectionCustomization(included = included, customTitle = existingTitle)
+            }
+        }
+        return copy(sectionCustomizations = updated)
+    }
+
+    fun withContentPreset(preset: PdfContentPreset): PdfEditorialConfig {
+        val updated = mutableMapOf<PdfSectionKey, PdfSectionCustomization>()
+        for (key in PdfSectionKey.entries) {
+            val shouldInclude = key in preset.includedSections
+            val existingTitle = sectionCustomizations[key]?.customTitle.orEmpty()
+            if (!shouldInclude || existingTitle.isNotBlank()) {
+                updated[key] = PdfSectionCustomization(included = shouldInclude, customTitle = existingTitle)
+            }
+        }
+        return copy(
+            includeExecutiveKpis = preset.includeExecutiveKpis,
+            includeJournalDebitCreditDetail = preset.includeJournalDebitCreditDetail,
+            sectionCustomizations = updated
+        )
+    }
+
+    fun detectContentPreset(): PdfContentPreset? {
+        val enabledSet = PdfSectionKey.entries.filter { isSectionIncluded(it) }.toSet()
+        return PdfContentPreset.entries.firstOrNull { preset ->
+            enabledSet == preset.includedSections &&
+                includeExecutiveKpis == preset.includeExecutiveKpis &&
+                includeJournalDebitCreditDetail == preset.includeJournalDebitCreditDetail
+        }
+    }
+
     fun resolveKasabLabel(): String = kasabLabel.trim().ifBlank {
         when (stylePreset) {
             PdfEditorialStyle.SIMPLE_FORMAL -> "Pemasukan Utama (Kasab)"
@@ -332,83 +498,123 @@ data class PdfEditorialConfig(
 
     fun activeSectionCount(): Int = PdfSectionKey.entries.count { isSectionIncluded(it) }
 
-    fun toJson(): String {
-        val json = JSONObject()
-        json.put("stylePreset", stylePreset.name)
-        json.put("documentTitleOverride", documentTitleOverride)
-        json.put("headerBrandTitle", headerBrandTitle)
-        json.put("headerSubtitle", headerSubtitle)
-        json.put("ownerLabel", ownerLabel)
-        json.put("ownerNameOverride", ownerNameOverride)
-        json.put("customFileNamePrefix", customFileNamePrefix)
-        json.put("footerText", footerText)
-        json.put("closingNote", closingNote)
-        json.put("includeHijriDate", includeHijriDate)
-        json.put("includeExecutiveKpis", includeExecutiveKpis)
-        json.put("kasabLabel", kasabLabel)
-        json.put("nonKasabLabel", nonKasabLabel)
-        json.put("expenseLabel", expenseLabel)
-        json.put("netSavingsLabel", netSavingsLabel)
-        json.put("kpiNetWorthLabel", kpiNetWorthLabel)
-        json.put("kpiCashBalanceLabel", kpiCashBalanceLabel)
-        json.put("kpiIncomeLabel", kpiIncomeLabel)
-        json.put("kpiSecondaryLabel", kpiSecondaryLabel)
+    fun buildDefaultSummaryText(): String {
+        val journalPart = if (maxJournalEntries > 0) "Maks $maxJournalEntries Jurnal" else "Semua Jurnal"
+        val presetName = detectContentPreset()?.shortLabel ?: "Kustom"
+        return "$presetName (${activeSectionCount()}/${PdfSectionKey.entries.size} Bagian) • ${defaultDateRangePreset.shortLabel} • $journalPart"
+    }
 
-        val secObj = JSONObject()
+    fun toJson(): String {
+        val secMap = linkedMapOf<String, Map<String, Any>>()
         for ((key, custom) in sectionCustomizations) {
-            val itemObj = JSONObject()
-            itemObj.put("included", custom.included)
-            itemObj.put("customTitle", custom.customTitle)
-            secObj.put(key.name, itemObj)
+            secMap[key.name] = mapOf(
+                "included" to custom.included,
+                "customTitle" to custom.customTitle
+            )
         }
-        json.put("sectionCustomizations", secObj)
-        return json.toString()
+        val payload = linkedMapOf<String, Any>(
+            "stylePreset" to stylePreset.name,
+            "documentTitleOverride" to documentTitleOverride,
+            "headerBrandTitle" to headerBrandTitle,
+            "headerSubtitle" to headerSubtitle,
+            "ownerLabel" to ownerLabel,
+            "ownerNameOverride" to ownerNameOverride,
+            "customFileNamePrefix" to customFileNamePrefix,
+            "footerText" to footerText,
+            "closingNote" to closingNote,
+            "includeHijriDate" to includeHijriDate,
+            "includeExecutiveKpis" to includeExecutiveKpis,
+            "defaultDateRangePreset" to defaultDateRangePreset.name,
+            "maxJournalEntries" to maxJournalEntries,
+            "includeJournalDebitCreditDetail" to includeJournalDebitCreditDetail,
+            "includeZeroBalanceWallets" to includeZeroBalanceWallets,
+            "includeQuranHadithQuotes" to includeQuranHadithQuotes,
+            "includeHijriVaultBreakdown" to includeHijriVaultBreakdown,
+            "includeCommodityAuditHistory" to includeCommodityAuditHistory,
+            "includeReconciliationSummary" to includeReconciliationSummary,
+            "includeIbadahObligationsSummary" to includeIbadahObligationsSummary,
+            "includeMultiCurrencySummary" to includeMultiCurrencySummary,
+            "kasabLabel" to kasabLabel,
+            "nonKasabLabel" to nonKasabLabel,
+            "expenseLabel" to expenseLabel,
+            "netSavingsLabel" to netSavingsLabel,
+            "kpiNetWorthLabel" to kpiNetWorthLabel,
+            "kpiCashBalanceLabel" to kpiCashBalanceLabel,
+            "kpiIncomeLabel" to kpiIncomeLabel,
+            "kpiSecondaryLabel" to kpiSecondaryLabel,
+            "sectionCustomizations" to secMap
+        )
+        return mapAdapter.toJson(payload)
     }
 
     companion object {
+        private val moshi by lazy { Moshi.Builder().build() }
+        private val mapAdapter by lazy {
+            val type = Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
+            moshi.adapter<Map<String, Any?>>(type)
+        }
+
         fun fromJson(jsonStr: String?): PdfEditorialConfig {
             if (jsonStr.isNullOrBlank()) return PdfEditorialConfig()
             return try {
-                val json = JSONObject(jsonStr)
-                val styleName = json.optString("stylePreset", PdfEditorialStyle.SIMPLE_FORMAL.name)
+                val map = mapAdapter.fromJson(jsonStr) ?: return PdfEditorialConfig()
+                val styleName = (map["stylePreset"] as? String) ?: PdfEditorialStyle.SIMPLE_FORMAL.name
                 val style = try {
                     PdfEditorialStyle.valueOf(styleName)
                 } catch (_: Exception) {
                     PdfEditorialStyle.SIMPLE_FORMAL
                 }
+                val datePresetName = (map["defaultDateRangePreset"] as? String) ?: PdfDefaultDatePreset.ALL_TIME.name
+                val datePreset = try {
+                    PdfDefaultDatePreset.valueOf(datePresetName)
+                } catch (_: Exception) {
+                    PdfDefaultDatePreset.ALL_TIME
+                }
+                val maxEntries = ((map["maxJournalEntries"] as? Number)?.toInt() ?: 0).coerceAtLeast(0)
+
                 val secMap = mutableMapOf<PdfSectionKey, PdfSectionCustomization>()
-                val secObj = json.optJSONObject("sectionCustomizations")
-                if (secObj != null) {
+                val rawSecMap = map["sectionCustomizations"] as? Map<*, *>
+                if (rawSecMap != null) {
                     for (key in PdfSectionKey.entries) {
-                        val item = secObj.optJSONObject(key.name)
+                        val item = rawSecMap[key.name] as? Map<*, *>
                         if (item != null) {
                             secMap[key] = PdfSectionCustomization(
-                                included = item.optBoolean("included", true),
-                                customTitle = item.optString("customTitle", "")
+                                included = (item["included"] as? Boolean) ?: true,
+                                customTitle = (item["customTitle"] as? String).orEmpty()
                             )
                         }
                     }
                 }
                 PdfEditorialConfig(
                     stylePreset = style,
-                    documentTitleOverride = json.optString("documentTitleOverride", ""),
-                    headerBrandTitle = json.optString("headerBrandTitle", ""),
-                    headerSubtitle = json.optString("headerSubtitle", ""),
-                    ownerLabel = json.optString("ownerLabel", ""),
-                    ownerNameOverride = json.optString("ownerNameOverride", ""),
-                    customFileNamePrefix = json.optString("customFileNamePrefix", ""),
-                    footerText = json.optString("footerText", ""),
-                    closingNote = json.optString("closingNote", ""),
-                    includeHijriDate = json.optBoolean("includeHijriDate", true),
-                    includeExecutiveKpis = json.optBoolean("includeExecutiveKpis", true),
-                    kasabLabel = json.optString("kasabLabel", ""),
-                    nonKasabLabel = json.optString("nonKasabLabel", ""),
-                    expenseLabel = json.optString("expenseLabel", ""),
-                    netSavingsLabel = json.optString("netSavingsLabel", ""),
-                    kpiNetWorthLabel = json.optString("kpiNetWorthLabel", ""),
-                    kpiCashBalanceLabel = json.optString("kpiCashBalanceLabel", ""),
-                    kpiIncomeLabel = json.optString("kpiIncomeLabel", ""),
-                    kpiSecondaryLabel = json.optString("kpiSecondaryLabel", ""),
+                    documentTitleOverride = (map["documentTitleOverride"] as? String).orEmpty(),
+                    headerBrandTitle = (map["headerBrandTitle"] as? String).orEmpty(),
+                    headerSubtitle = (map["headerSubtitle"] as? String).orEmpty(),
+                    ownerLabel = (map["ownerLabel"] as? String).orEmpty(),
+                    ownerNameOverride = (map["ownerNameOverride"] as? String).orEmpty(),
+                    customFileNamePrefix = (map["customFileNamePrefix"] as? String).orEmpty(),
+                    footerText = (map["footerText"] as? String).orEmpty(),
+                    closingNote = (map["closingNote"] as? String).orEmpty(),
+                    includeHijriDate = (map["includeHijriDate"] as? Boolean) ?: true,
+                    includeExecutiveKpis = (map["includeExecutiveKpis"] as? Boolean) ?: true,
+                    defaultDateRangePreset = datePreset,
+                    maxJournalEntries = maxEntries,
+                    includeJournalDebitCreditDetail = (map["includeJournalDebitCreditDetail"] as? Boolean) ?: true,
+                    includeZeroBalanceWallets = (map["includeZeroBalanceWallets"] as? Boolean) ?: true,
+                    includeQuranHadithQuotes = (map["includeQuranHadithQuotes"] as? Boolean) ?: true,
+                    includeHijriVaultBreakdown = (map["includeHijriVaultBreakdown"] as? Boolean) ?: true,
+                    includeCommodityAuditHistory = (map["includeCommodityAuditHistory"] as? Boolean) ?: true,
+                    includeReconciliationSummary = (map["includeReconciliationSummary"] as? Boolean) ?: true,
+                    includeIbadahObligationsSummary = (map["includeIbadahObligationsSummary"] as? Boolean) ?: true,
+                    includeMultiCurrencySummary = (map["includeMultiCurrencySummary"] as? Boolean) ?: true,
+                    kasabLabel = (map["kasabLabel"] as? String).orEmpty(),
+                    nonKasabLabel = (map["nonKasabLabel"] as? String).orEmpty(),
+                    expenseLabel = (map["expenseLabel"] as? String).orEmpty(),
+                    netSavingsLabel = (map["netSavingsLabel"] as? String).orEmpty(),
+                    kpiNetWorthLabel = (map["kpiNetWorthLabel"] as? String).orEmpty(),
+                    kpiCashBalanceLabel = (map["kpiCashBalanceLabel"] as? String).orEmpty(),
+                    kpiIncomeLabel = (map["kpiIncomeLabel"] as? String).orEmpty(),
+                    kpiSecondaryLabel = (map["kpiSecondaryLabel"] as? String).orEmpty(),
                     sectionCustomizations = secMap
                 )
             } catch (_: Exception) {
@@ -417,15 +623,28 @@ data class PdfEditorialConfig(
         }
 
         /**
-         * Menerapkan preset redaksi bersih sekaligus mereset override judul
-         * agar langsung selaras dengan gaya yang dipilih.
+         * Menerapkan preset gaya bahasa redaksi tanpa menghapus pilihan isi bagian
+         * default, batas jurnal, periode default, maupun catatan penutup pengguna.
          */
         fun forPreset(style: PdfEditorialStyle, keepOwnerAndClosingNoteFrom: PdfEditorialConfig? = null): PdfEditorialConfig {
+            val prev = keepOwnerAndClosingNoteFrom
             return PdfEditorialConfig(
                 stylePreset = style,
-                ownerNameOverride = keepOwnerAndClosingNoteFrom?.ownerNameOverride.orEmpty(),
-                closingNote = keepOwnerAndClosingNoteFrom?.closingNote.orEmpty(),
-                includeHijriDate = style != PdfEditorialStyle.KORPORAT_USAHA && (keepOwnerAndClosingNoteFrom?.includeHijriDate ?: true)
+                ownerNameOverride = prev?.ownerNameOverride.orEmpty(),
+                closingNote = prev?.closingNote.orEmpty(),
+                includeHijriDate = prev?.includeHijriDate ?: (style != PdfEditorialStyle.KORPORAT_USAHA),
+                includeExecutiveKpis = prev?.includeExecutiveKpis ?: true,
+                defaultDateRangePreset = prev?.defaultDateRangePreset ?: PdfDefaultDatePreset.ALL_TIME,
+                maxJournalEntries = prev?.maxJournalEntries ?: 0,
+                includeJournalDebitCreditDetail = prev?.includeJournalDebitCreditDetail ?: true,
+                includeZeroBalanceWallets = prev?.includeZeroBalanceWallets ?: true,
+                includeQuranHadithQuotes = prev?.includeQuranHadithQuotes ?: true,
+                includeHijriVaultBreakdown = prev?.includeHijriVaultBreakdown ?: true,
+                includeCommodityAuditHistory = prev?.includeCommodityAuditHistory ?: true,
+                includeReconciliationSummary = prev?.includeReconciliationSummary ?: true,
+                includeIbadahObligationsSummary = prev?.includeIbadahObligationsSummary ?: true,
+                includeMultiCurrencySummary = prev?.includeMultiCurrencySummary ?: true,
+                sectionCustomizations = prev?.sectionCustomizations.orEmpty()
             )
         }
     }

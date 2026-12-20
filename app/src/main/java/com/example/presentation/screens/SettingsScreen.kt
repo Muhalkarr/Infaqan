@@ -9,8 +9,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,9 +25,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Brightness4
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Done
@@ -35,6 +40,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
@@ -56,6 +62,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,7 +80,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,12 +97,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.report.PdfContentPreset
+import com.example.core.report.PdfDefaultDatePreset
 import com.example.core.security.AutoLockInterval
 import com.example.core.state.AmanahLedgerViewModel
 import com.example.core.sync.SyncStateStatus
+import com.example.core.util.AmanahFormatters
 import com.example.presentation.components.ShimmerListSkeleton
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: AmanahLedgerViewModel,
@@ -103,14 +113,15 @@ fun SettingsScreen(
     onOpenDrawer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val state by viewModel.uiState.collectAsState()
-    val syncState by viewModel.syncState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
 
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showEditGoldPriceDialog by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var showClearDummyConfirmDialog by remember { mutableStateOf(false) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
+    var showPdfDefaultEditorDialog by remember { mutableStateOf(false) }
     var newPinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
 
@@ -143,7 +154,7 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_back_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Kembali",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
@@ -340,6 +351,120 @@ fun SettingsScreen(
                     onUpdateConfig = { viewModel.updateFeatureVisibilityConfig(it) },
                     onSetDisplayMode = { viewModel.setAppDisplayMode(it) }
                 )
+            }
+
+            // 0B. Default Isi & Periode Laporan PDF
+            item {
+                val pdfCfg = state.pdfEditorialConfig
+                val matchedContentPreset = pdfCfg.detectContentPreset()
+                SettingsSectionCard(
+                    title = "Default Isi Laporan PDF",
+                    icon = Icons.Default.PictureAsPdf
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Gaya ${pdfCfg.stylePreset.badge} • ${pdfCfg.buildDefaultSummaryText()}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Pilih preset cepat atau atur 13 bagian konten & batas entri agar tidak perlu mengatur ulang saat ekspor.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Preset Kelengkapan Isi:",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            PdfContentPreset.entries.forEach { preset ->
+                                val selected = matchedContentPreset == preset
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        viewModel.updatePdfEditorialConfig(pdfCfg.withContentPreset(preset))
+                                    },
+                                    label = { Text(preset.shortLabel, fontSize = 11.sp) },
+                                    leadingIcon = if (selected) {
+                                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                    } else null,
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_pdf_content_preset_${preset.name}")
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Periode Default Ekspor:",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            PdfDefaultDatePreset.entries.forEach { datePreset ->
+                                val selected = pdfCfg.defaultDateRangePreset == datePreset
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        viewModel.updatePdfEditorialConfig(
+                                            pdfCfg.copy(defaultDateRangePreset = datePreset)
+                                        )
+                                    },
+                                    label = { Text(datePreset.shortLabel, fontSize = 11.sp) },
+                                    leadingIcon = if (selected) {
+                                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                    } else null,
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("settings_pdf_date_preset_${datePreset.name}")
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clickable { showPdfDefaultEditorDialog = true }
+                            .padding(14.dp)
+                            .testTag("settings_open_pdf_default_editor_btn"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Atur Bagian, Judul, Batas Jurnal & Pratinjau PDF",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Aktifkan/sembunyikan sub-bab, rincian D/K, dompet Rp 0 & catatan penutup",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Buka Editor Default PDF",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
 
             // 1. Profil & Kas Mukmin
@@ -1085,6 +1210,19 @@ fun SettingsScreen(
             }
         )
     }
+
+    if (showPdfDefaultEditorDialog) {
+        PdfEditorialPreviewDialog(
+            target = PdfReportTarget.ALL_IN_ONE,
+            uiState = state,
+            initialTab = 1,
+            dateRange = state.pdfEditorialConfig.defaultDateRangePreset.toPdfDateRange(state.selectedHijriOffset),
+            onDismiss = { showPdfDefaultEditorDialog = false },
+            onSaveAsDefault = { newConfig ->
+                viewModel.updatePdfEditorialConfig(newConfig)
+            }
+        )
+    }
 }
 
 @Composable
@@ -1205,7 +1343,7 @@ private fun SettingsRowToggle(
 
 private fun formatNumberRp(value: Double): String {
     return try {
-        java.text.NumberFormat.getNumberInstance(java.util.Locale("in", "ID")).format(value)
+        AmanahFormatters.formatNumber(value)
     } catch (_: Exception) {
         value.toLong().toString()
     }

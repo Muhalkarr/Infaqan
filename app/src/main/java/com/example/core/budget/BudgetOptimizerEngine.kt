@@ -1,8 +1,10 @@
 package com.example.core.budget
 
+import androidx.compose.runtime.Immutable
 import com.example.core.accounting.Account
 import com.example.core.accounting.AccountCategory
 import com.example.core.accounting.JournalEntry
+import com.example.core.util.AmanahFormatters
 import java.util.Calendar
 import kotlin.math.roundToInt
 
@@ -46,6 +48,7 @@ enum class SuggestionStatus {
     RECOMMEND_EXPAND    // Underutilized or unrealistic cap
 }
 
+@Immutable
 data class BudgetCapSuggestion(
     val accountId: String,
     val categoryName: String,
@@ -59,6 +62,7 @@ data class BudgetCapSuggestion(
     val iconKey: String = "shopping"
 )
 
+@Immutable
 data class SpendingPatternAnalysis(
     val selectedGoalMode: FinancialGoalMode,
     val totalIncomeEstimate: Double,
@@ -247,6 +251,6 @@ object BudgetOptimizerEngine {
     }
 
     private fun formatSimple(amount: Double): String {
-        return java.text.NumberFormat.getNumberInstance(java.util.Locale("id", "ID")).format(amount.toLong())
+        return AmanahFormatters.formatInteger(amount)
     }
 }

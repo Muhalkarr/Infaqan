@@ -27,11 +27,11 @@ import com.example.core.notification.NotificationCategoryType
 import com.example.core.notification.NotificationEvaluator
 import com.example.core.notification.ZakatTriggerType
 import com.example.core.repository.AmanahRepositoryImpl
+import com.example.core.util.AmanahFormatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -78,6 +78,7 @@ class AmanahReminderWorker(
         private const val NOTIF_ID_DEBT_QARDH = 3002
         private const val NOTIF_ID_RECURRING = 3003
         private const val NOTIF_ID_ZAKAT_HAUL = 3004
+        private const val NOTIF_ID_HIJRI_VAULT = 3005
 
         private const val DEDUPE_PREFS = "amanah_zakat_reminders"
         private const val DAY_MS = 24L * 60L * 60L * 1000L
@@ -129,12 +130,15 @@ class AmanahReminderWorker(
             try {
                 val wm = WorkManager.getInstance(context)
                 if (!config.isMasterEnabled) {
+                    wm.cancelUniqueWork(WORK_PERIODIC_FALLBACK)
                     wm.cancelUniqueWork(WORK_DAILY_INFAQ)
                     wm.cancelUniqueWork(WORK_DEBT)
                     wm.cancelUniqueWork(WORK_ZAKAT_HAUL)
                     AppDebugLogger.i("AmanahReminderWorker", "Semua jadwal notifikasi terpusat dinonaktifkan oleh pengguna.")
                     return
                 }
+
+                schedulePeriodicCheck(context)
 
                 // 1. Daily Infaq Obligation worker
                 if (config.dailyInfaq.enabled) {
@@ -240,7 +244,7 @@ class AmanahReminderWorker(
 
             val dedupePrefs = context.getSharedPreferences(DEDUPE_PREFS, Context.MODE_PRIVATE)
             val now = System.currentTimeMillis()
-            val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
+            val todayStr = AmanahFormatters.formatIsoDateKey(Date(now))
             var anySent = false
 
             // 1. Daily Infaq Obligation
@@ -441,6 +445,35 @@ class AmanahReminderWorker(
                         editor.apply()
                     }
                     anySent = anySent || sent
+                }
+
+                // 3b. Unpaid Previous Hijri Vault Months & Hijri Milestones
+                val hijriEval = NotificationEvaluator.evaluateHijriVaultMonthly(
+                    config = config,
+                    journalEntries = entries,
+                    hijriOffsetDays = prefs.selectedHijriOffset,
+                    nowMillis = now,
+                    isTest = false
+                )
+                val lastHijriKey = dedupePrefs.getString("last_hijri_vault_month_day", "")
+                if (hijriEval.shouldNotify && lastHijriKey != hijriEval.dedupeKey) {
+                    val sentHijri = showNotification(
+                        context = context,
+                        channelId = CHANNEL_ZAKAT_HAUL,
+                        channelName = "Nisab & Jadwal Haul Zakat Maal",
+                        channelDesc = "Pengingat ambang nisab emas 85g, haul zakat, dan bulan Hijriyah vault",
+                        notificationId = NOTIF_ID_HIJRI_VAULT,
+                        title = hijriEval.title,
+                        shortText = hijriEval.shortBody,
+                        expandedText = hijriEval.expandedBody,
+                        navigateTo = "ZAKAT_MAAL_ACCOUNT",
+                        actionTitle = "Lihat Rekening Zakat",
+                        config = config
+                    )
+                    if (sentHijri) {
+                        dedupePrefs.edit().putString("last_hijri_vault_month_day", hijriEval.dedupeKey).apply()
+                    }
+                    anySent = anySent || sentHijri
                 }
             }
 

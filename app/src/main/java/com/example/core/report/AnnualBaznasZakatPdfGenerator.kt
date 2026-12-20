@@ -9,10 +9,9 @@ import android.graphics.pdf.PdfDocument
 import com.example.core.accounting.AccountCategory
 import com.example.core.calendar.HijriCalendarEngine
 import com.example.core.state.AmanahLedgerUiState
+import com.example.core.util.AmanahFormatters
 import java.io.File
 import java.io.FileOutputStream
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -42,6 +41,7 @@ object AnnualBaznasZakatPdfGenerator {
         val paint = session.paint
 
         val emeraldDark = session.emeraldDark
+        val emeraldPrimary = session.emeraldPrimary
         val goldAccent = session.goldAccent
         val textDark = if (isTactical) Color.rgb(15, 25, 22) else Color.rgb(20, 30, 32)
         val textMuted = session.textMuted
@@ -50,11 +50,11 @@ object AnnualBaznasZakatPdfGenerator {
 
         val cal = Calendar.getInstance()
         val hijriDate = HijriCalendarEngine.fromGregorian(cal.time, manualOffsetDays = state.selectedHijriOffset)
-        val printDateStr = SimpleDateFormat("dd MMMM yyyy", Locale("id", "ID")).format(Date())
-        val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+        val printDateStr = AmanahFormatters.formatDateLong(Date())
+        val nf = AmanahFormatters.numberFormat()
 
         val effectiveOwnerName = editorialConfig.resolveOwnerName(muzakkiName)
-        val headerTitle = editorialConfig.headerBrandTitle.trim().ifBlank { resolvedTitle.uppercase(Locale("id", "ID")) }
+        val headerTitle = editorialConfig.headerBrandTitle.trim().ifBlank { resolvedTitle.uppercase(Locale.forLanguageTag("id-ID")) }
         val headerSub = editorialConfig.resolveHeaderSubtitle(isTactical, "STANDAR BADAN AMIL ZAKAT NASIONAL (BAZNAS) & DSN-MUI")
         val hijriYearStr = if (editorialConfig.includeHijriDate) "${hijriDate.year} H / " else ""
 
@@ -115,48 +115,78 @@ object AnnualBaznasZakatPdfGenerator {
         session.y += 68f
 
         // 3. MULTI-WALLET BREAKDOWN TABLE
-        session.ensureSpace(160f)
-        paint.color = emeraldDark
-        canvas.drawRoundRect(RectF(32f, session.y, 563f, session.y + 22f), 4f, 4f, paint)
-        paint.color = Color.WHITE
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        paint.textSize = 9f
-        canvas.drawText("RINCIAN HARTA KAS PER KANTONG / REKENING AKTIF", 44f, session.y + 15f, paint)
-        canvas.drawText("SALDO BUKU", 380f, session.y + 15f, paint)
-        canvas.drawText("ZAKAT (2.5%)", 480f, session.y + 15f, paint)
-
-        session.y += 26f
-
         val assetAccounts = state.accounts.filter { it.category == AccountCategory.ASSET }
-        var totalAssetAmount = 0.0
+        val totalAssetAmount = assetAccounts.sumOf { state.getAccountBalance(it.id) }
+        val visibleAssetAccounts = if (editorialConfig.includeZeroBalanceWallets) {
+            assetAccounts
+        } else {
+            assetAccounts.filter { kotlin.math.abs(state.getAccountBalance(it.id)) > 0.001 }
+        }
 
-        for (acc in assetAccounts) {
-            session.ensureSpace(20f)
-            val balance = state.getAccountBalance(acc.id)
-            totalAssetAmount += balance
-            val zakatShare = if (balance > 0) balance * 0.025 else 0.0
-
-            paint.color = textDark
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            paint.textSize = 8.5f
-            canvas.drawText("${acc.name} (${acc.code})", 44f, session.y + 13f, paint)
-
-            paint.textAlign = Paint.Align.RIGHT
-            canvas.drawText("Rp ${nf.format(balance.toLong())}", 445f, session.y + 13f, paint)
+        if (editorialConfig.isSectionIncluded(PdfSectionKey.WALLETS) && visibleAssetAccounts.isNotEmpty()) {
+            session.ensureSpace(120f)
             paint.color = emeraldDark
+            canvas.drawRoundRect(RectF(32f, session.y, 563f, session.y + 22f), 4f, 4f, paint)
+            paint.color = Color.WHITE
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            canvas.drawText("Rp ${nf.format(zakatShare.toLong())}", 550f, session.y + 13f, paint)
-            paint.textAlign = Paint.Align.LEFT
+            paint.textSize = 9f
+            canvas.drawText("RINCIAN HARTA KAS PER KANTONG / REKENING AKTIF", 44f, session.y + 15f, paint)
+            canvas.drawText("SALDO BUKU", 380f, session.y + 15f, paint)
+            canvas.drawText("ZAKAT (2.5%)", 480f, session.y + 15f, paint)
 
-            paint.color = borderLight
-            canvas.drawLine(32f, session.y + 18f, 563f, session.y + 18f, paint)
-            session.y += 20f
+            session.y += 26f
+
+            for (acc in visibleAssetAccounts) {
+                session.ensureSpace(20f)
+                val balance = state.getAccountBalance(acc.id)
+                val zakatShare = if (balance > 0) balance * 0.025 else 0.0
+
+                paint.color = textDark
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                paint.textSize = 8.5f
+                canvas.drawText("${acc.name} (${acc.code})", 44f, session.y + 13f, paint)
+
+                paint.textAlign = Paint.Align.RIGHT
+                canvas.drawText("Rp ${nf.format(balance.toLong())}", 445f, session.y + 13f, paint)
+                paint.color = emeraldDark
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                canvas.drawText("Rp ${nf.format(zakatShare.toLong())}", 550f, session.y + 13f, paint)
+                paint.textAlign = Paint.Align.LEFT
+
+                paint.color = borderLight
+                canvas.drawLine(32f, session.y + 18f, 563f, session.y + 18f, paint)
+                session.y += 20f
+            }
+        }
+
+        // 3B. KOMODITAS & PERAK FISIK (bila ada)
+        val silverVal = state.zakatMaalAutoSummary.physicalSilverValue
+        val commodityZakat = state.zakatMaalAutoSummary.commoditiesMandatoryZakat
+        if (silverVal > 0.0 || commodityZakat > 0.0) {
+            session.ensureSpace(46f)
+            paint.color = bgCard
+            canvas.drawRoundRect(RectF(32f, session.y, 563f, session.y + 38f), 5f, 5f, paint)
+            paint.color = textDark
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textSize = 8.5f
+            canvas.drawText(
+                "Ekstensi Perak Fisik (masuk harta Maal): Rp ${nf.format(silverVal.toLong())}  •  Zakat Komoditas Tersambung: Rp ${nf.format(commodityZakat.toLong())}",
+                44f, session.y + 16f, paint
+            )
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            paint.textSize = 7.6f
+            paint.color = textMuted
+            canvas.drawText(
+                "Mencakup Pertanian (Zira'ah), Peternakan (An'am), Tambang (Ma'din 2,5%) & Sewa Produktif (Mustaghallat).",
+                44f, session.y + 29f, paint
+            )
+            session.y += 46f
         }
 
         // 4. TOTAL REKAPITULASI & KELAYAKAN
         session.ensureSpace(70f)
-        val isEligible = totalAssetAmount >= nisab85g
-        val totalZakatObligation = if (isEligible) totalAssetAmount * 0.025 else 0.0
+        val isEligible = (totalAssetAmount + silverVal) >= nisab85g
+        val totalZakatObligation = (if (isEligible) (totalAssetAmount + silverVal) * 0.025 else 0.0) + commodityZakat
 
         paint.color = if (isEligible) Color.rgb(230, 248, 243) else Color.rgb(255, 248, 235)
         canvas.drawRoundRect(RectF(32f, session.y, 563f, session.y + 55f), 6f, 6f, paint)
@@ -220,6 +250,33 @@ object AnnualBaznasZakatPdfGenerator {
         canvas.drawText("( Amil Terverifikasi BAZNAS )", 360f, session.y + 60f, paint)
 
         session.y += 72f
+        if (editorialConfig.includeIbadahObligationsSummary) {
+            PdfSectionWriters.drawIbadahObligationsSummarySection(
+                session = session,
+                state = state,
+                sectionTitle = "Ringkasan Kewajiban Ibadah & Sosial (Fidyah, Kafarat, Wakaf, Qurban)",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                goldAccent = goldAccent,
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgCard
+            )
+        }
+
+        if (editorialConfig.includeMultiCurrencySummary) {
+            PdfSectionWriters.drawMultiCurrencyWalletsSection(
+                session = session,
+                state = state,
+                sectionTitle = "Ringkasan Dompet Valas & Ekuivalen IDR",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgCard
+            )
+        }
+
         PdfSectionWriters.drawClosingNoteSection(session, editorialConfig, emeraldDark, textDark, bgCard)
 
         session.finish()

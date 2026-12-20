@@ -1,5 +1,6 @@
 package com.example.core.infaq
 
+import androidx.compose.runtime.Immutable
 import java.util.Date
 
 enum class AsnafCategory(val displayName: String, val badgeColorHex: Long) {
@@ -13,6 +14,7 @@ enum class AsnafCategory(val displayName: String, val badgeColorHex: Long) {
     UMUM("Kemanusiaan Umum", 0xFF475569)
 }
 
+@Immutable
 data class InfaqDistributionRecord(
     val id: String,
     val amount: Double,
@@ -24,5 +26,6 @@ data class InfaqDistributionRecord(
     val programName: String = "Penyaluran Mandiri",
     val receiptNumber: String = "",
     val notes: String = "",
-    val isVerified: Boolean = true
+    val isVerified: Boolean = true,
+    val linkedJournalEntryId: String = ""
 )

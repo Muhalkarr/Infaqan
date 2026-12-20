@@ -11,9 +11,9 @@ import com.example.core.calendar.HijriCalendarEngine
 import com.example.core.qardh.QardhStatus
 import com.example.core.qardh.QardhType
 import com.example.core.state.AmanahLedgerUiState
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.isTactical
 import java.io.File
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -129,9 +129,9 @@ object AllInOneMasterPdfGenerator {
         val bgCard = Color.rgb(235, 242, 241)
 
         val cal = Calendar.getInstance()
-        val printDateStr = SimpleDateFormat("dd MMMM yyyy HH:mm", Locale("id", "ID")).format(cal.time)
+        val printDateStr = AmanahFormatters.formatDateTimeFull(cal.time)
         val hijriDate = HijriCalendarEngine.fromGregorian(cal.time)
-        val sdfShort = SimpleDateFormat("dd/MM/yyyy", Locale("id", "ID"))
+        val sdfShort = AmanahFormatters.dateSlashFormat()
 
         // 1. HEADER BANNER UTAMA
         paint.color = emeraldDark
@@ -145,7 +145,7 @@ object AllInOneMasterPdfGenerator {
         val defaultHeader = if (useTacticalText) {
             "MASTER DOSSIER // ALL-IN-ONE FINANCIAL LEDGER"
         } else {
-            docTitle.uppercase(Locale("id", "ID"))
+            docTitle.uppercase(Locale.forLanguageTag("id-ID"))
         }
         val headerTitle = editorialConfig.headerBrandTitle.trim().ifBlank { defaultHeader }
         session.canvas.drawText(headerTitle.take(48), 46f, session.y + 24f, paint)
@@ -214,7 +214,7 @@ object AllInOneMasterPdfGenerator {
             FinancialPdfGenerator.drawSummaryCard(
                 session.canvas, paint, 32f + (cardW + gap) * 3, session.y, cardW, cardH, bgCard,
                 kpiLabels[3].take(22),
-                "${auditSummary.complianceScorePercent}% | ${String.format(Locale("id", "ID"), "%.1f%%", scoped.spiritualLiquidityIndex)}",
+                "${auditSummary.complianceScorePercent}% | ${String.format(Locale.forLanguageTag("id-ID"), "%.1f%%", scoped.spiritualLiquidityIndex)}",
                 goldAccent
             )
             session.y += 66f
@@ -244,14 +244,26 @@ object AllInOneMasterPdfGenerator {
         }
         session.y = drawWalletHeader(session.canvas, session.y)
 
-        if (state.wallets.isEmpty()) {
+        val visibleWallets = if (editorialConfig.includeZeroBalanceWallets) {
+            state.wallets
+        } else {
+            state.wallets.filter { kotlin.math.abs(state.getWalletBalance(it.id)) > 0.001 }
+        }
+        val hiddenZeroWalletCount = (state.wallets.size - visibleWallets.size).coerceAtLeast(0)
+
+        if (visibleWallets.isEmpty()) {
             paint.color = textMuted
             paint.textSize = 8.5f
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
-            session.canvas.drawText("Belum ada kantong kas yang terdaftar.", 40f, session.y + 12f, paint)
+            val emptyWalletText = if (hiddenZeroWalletCount > 0) {
+                "Seluruh $hiddenZeroWalletCount kantong kas bersaldo Rp 0 (disembunyikan sesuai pengaturan default)."
+            } else {
+                "Belum ada kantong kas yang terdaftar."
+            }
+            session.canvas.drawText(emptyWalletText, 40f, session.y + 12f, paint)
             session.y += 22f
         } else {
-            for ((idx, w) in state.wallets.withIndex()) {
+            for ((idx, w) in visibleWallets.withIndex()) {
                 session.ensureSpace(17f) { c, topY -> drawWalletHeader(c, topY) }
                 paint.color = if (idx % 2 == 0) bgLight else Color.WHITE
                 session.canvas.drawRect(RectF(32f, session.y, 563f, session.y + 16f), paint)
@@ -277,8 +289,9 @@ object AllInOneMasterPdfGenerator {
             paint.color = textMuted
             paint.textSize = 7.8f
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
+            val hiddenNote = if (hiddenZeroWalletCount > 0) " • ($hiddenZeroWalletCount kantong Rp 0 disembunyikan)" else ""
             session.canvas.drawText(
-                "Total Mutasi Transfer Internal Antar-Dompet: ${scoped.filteredMutations.size} kali (Rp ${FinancialPdfGenerator.formatRp(scoped.totalInternalTransfer)})",
+                "Total Mutasi Transfer Internal Antar-Dompet: ${scoped.filteredMutations.size} kali (Rp ${FinancialPdfGenerator.formatRp(scoped.totalInternalTransfer)})$hiddenNote",
                 40f, session.y + 12f, paint
             )
             session.y += 22f
@@ -358,7 +371,7 @@ object AllInOneMasterPdfGenerator {
                 val remStr = if (isOver) "-Rp ${FinancialPdfGenerator.formatRp(-rem)}" else "Rp ${FinancialPdfGenerator.formatRp(rem)}"
                 session.canvas.drawText(remStr, 415f, session.y + 11f, paint)
                 session.canvas.drawText(
-                    "${String.format(Locale("id", "ID"), "%.0f%%", ratio)} ${if (isOver) "OVER" else "Aman"}",
+                    "${String.format(Locale.forLanguageTag("id-ID"), "%.0f%%", ratio)} ${if (isOver) "OVER" else "Aman"}",
                     500f, session.y + 11f, paint
                 )
                 session.y += 16f
@@ -468,6 +481,20 @@ object AllInOneMasterPdfGenerator {
                 textMuted = textMuted,
                 bgLight = bgLight
             )
+
+            if (editorialConfig.includeCommodityAuditHistory) {
+                PdfSectionWriters.drawZakatCommoditiesSection(
+                    session = session,
+                    state = state,
+                    sectionTitle = "${secNo++}. Ekstensi Zakat Komoditas, Perak Fisik & Riwayat Multi-Entri",
+                    emeraldDark = emeraldDark,
+                    emeraldPrimary = emeraldPrimary,
+                    goldAccent = goldAccent,
+                    textDark = textDark,
+                    textMuted = textMuted,
+                    bgLight = bgLight
+                )
+            }
         }
 
         // 7. BAB: SEDEKAH SUBUH, REZEKI NON-TUNAI, 8 ASNAF & TARGET IBADAH
@@ -590,6 +617,35 @@ object AllInOneMasterPdfGenerator {
                 session.y += 16f
             }
             session.y += 12f
+            }
+
+            if (editorialConfig.includeHijriVaultBreakdown) {
+                PdfSectionWriters.drawHijriVaultMonthlyBreakdownSection(
+                    session = session,
+                    state = state,
+                    sectionTitle = "${secNo++}. Rekapitulasi Isolasi Vault Infaq per Bulan Hijriyah",
+                    emeraldDark = emeraldDark,
+                    emeraldPrimary = emeraldPrimary,
+                    goldAccent = goldAccent,
+                    coralRed = coralRed,
+                    textDark = textDark,
+                    textMuted = textMuted,
+                    bgLight = bgLight
+                )
+            }
+
+            if (editorialConfig.includeIbadahObligationsSummary) {
+                PdfSectionWriters.drawIbadahObligationsSummarySection(
+                    session = session,
+                    state = state,
+                    sectionTitle = "${secNo++}. Ringkasan Kewajiban Ibadah (Fidyah, Kafarat, Wakaf, Qurban)",
+                    emeraldDark = emeraldDark,
+                    emeraldPrimary = emeraldPrimary,
+                    goldAccent = goldAccent,
+                    textDark = textDark,
+                    textMuted = textMuted,
+                    bgLight = bgLight
+                )
             }
         }
 
@@ -719,7 +775,44 @@ object AllInOneMasterPdfGenerator {
             )
         }
 
+        if (editorialConfig.includeReconciliationSummary) {
+            PdfSectionWriters.drawReconciliationAuditSummarySection(
+                session = session,
+                state = state,
+                sectionTitle = "${secNo++}. Ringkasan Audit Trial Balance & Rekonsiliasi Dompet",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                coralRed = coralRed,
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgLight
+            )
+        }
+
+        if (editorialConfig.includeMultiCurrencySummary) {
+            PdfSectionWriters.drawMultiCurrencyWalletsSection(
+                session = session,
+                state = state,
+                sectionTitle = "${secNo++}. Ringkasan Dompet Valas & Ekuivalen IDR",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgLight
+            )
+        }
+
         PdfSectionWriters.drawClosingNoteSection(session, editorialConfig, emeraldDark, textDark, bgLight)
+
+        if (editorialConfig.includeQuranHadithQuotes) {
+            PdfSectionWriters.drawQuranHadithQuotesFooter(
+                session = session,
+                emeraldDark = emeraldDark,
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgLight
+            )
+        }
 
         session.finish()
         val basePrefix = editorialConfig.resolveFilePrefix("Laporan_Utama_AllInOne")

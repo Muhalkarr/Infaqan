@@ -1,5 +1,6 @@
 package com.example.core.report
 
+import androidx.compose.runtime.Immutable
 import com.example.core.accounting.Account
 import com.example.core.accounting.AccountCategory
 import com.example.core.accounting.JournalEntry
@@ -14,8 +15,8 @@ import com.example.core.infaq.InfaqSliComprehensiveAnalysis
 import com.example.core.infaq.SedekahSubuhState
 import com.example.core.rezeki.RezekiNonTunaiRecord
 import com.example.core.state.AmanahLedgerUiState
+import com.example.core.util.AmanahFormatters
 import com.example.core.wallet.WalletMutationRecord
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -30,6 +31,7 @@ enum class PdfCalendarMode(val label: String) {
  * Menentukan rentang waktu laporan PDF ("dari kapan ke kapan") baik menggunakan
  * kalender Masehi maupun kalender Hijriyah, lengkap dengan konversi dua arah.
  */
+@Immutable
 data class PdfDateRange(
     val isCustomEnabled: Boolean = false,
     val calendarMode: PdfCalendarMode = PdfCalendarMode.MASEHI,
@@ -63,15 +65,31 @@ data class PdfDateRange(
         return containsTimestamp(entry.gregorianDate.time)
     }
 
+    fun isEntryBeforeStart(
+        entry: JournalEntry,
+        manualOffsetDays: Int = 0
+    ): Boolean {
+        if (!isCustomEnabled) return false
+        if (calendarMode == PdfCalendarMode.HIJRIYAH && startHijri != null) {
+            val h = HijriCalendarEngine.fromGregorian(
+                date = entry.gregorianDate,
+                maghribHour = 24,
+                manualOffsetDays = manualOffsetDays
+            )
+            return h.toComparableInt() < startHijri.toComparableInt()
+        }
+        val start = startMillis ?: return false
+        return entry.gregorianDate.time < start
+    }
+
     fun formatPrimaryPeriodLabel(): String {
         if (!isCustomEnabled || startMillis == null || endMillis == null) {
             return "Semua Periode (Keseluruhan Data)"
         }
-        val sdf = SimpleDateFormat("dd MMM yyyy", Locale("id", "ID"))
         return if (calendarMode == PdfCalendarMode.HIJRIYAH && startHijri != null && endHijri != null) {
             "${formatHijriShort(startHijri)} – ${formatHijriShort(endHijri)}"
         } else {
-            "${sdf.format(Date(startMillis))} – ${sdf.format(Date(endMillis))}"
+            "${AmanahFormatters.formatDateShort(startMillis)} – ${AmanahFormatters.formatDateShort(endMillis)}"
         }
     }
 
@@ -79,8 +97,7 @@ data class PdfDateRange(
         if (!isCustomEnabled || startMillis == null || endMillis == null) {
             return "Semua Waktu (Seluruh Riwayat Buku Kas)"
         }
-        val sdf = SimpleDateFormat("dd MMM yyyy", Locale("id", "ID"))
-        val gregRange = "${sdf.format(Date(startMillis))} – ${sdf.format(Date(endMillis))}"
+        val gregRange = "${AmanahFormatters.formatDateShort(startMillis)} – ${AmanahFormatters.formatDateShort(endMillis)}"
         val sH = startHijri ?: HijriCalendarEngine.fromGregorian(Date(startMillis), maghribHour = 24)
         val eH = endHijri ?: HijriCalendarEngine.fromGregorian(Date(endMillis), maghribHour = 24)
         val hijriRange = if (sH.year == eH.year && sH.month == eH.month) {
@@ -112,8 +129,7 @@ data class PdfDateRange(
                 endHijri.year, endHijri.month, endHijri.day
             )
         } else {
-            val sdf = SimpleDateFormat("yyyyMMdd", Locale.US)
-            "${sdf.format(Date(startMillis))}-${sdf.format(Date(endMillis))}"
+            "${AmanahFormatters.formatCompactYmd(Date(startMillis))}-${AmanahFormatters.formatCompactYmd(Date(endMillis))}"
         }
     }
 
@@ -372,7 +388,9 @@ data class PdfScopedData(
     val sliAnalysis: InfaqSliComprehensiveAnalysis,
     val auditSummary: ShariahAuditSummary,
     val budgetSpentByAccount: Map<String, Double>,
-    val totalZakatDisbursedRecorded: Double
+    val totalZakatDisbursedRecorded: Double,
+    val carryOverVaultBalance: Double = 0.0,
+    val endingVaultBalanceWithCarryOver: Double = 0.0
 )
 
 object PdfPeriodFilterHelper {
@@ -405,20 +423,22 @@ object PdfPeriodFilterHelper {
                 sliAnalysis = state.infaqSliAnalysis,
                 auditSummary = ShariahComplianceAuditEngine.auditAllEntries(state),
                 budgetSpentByAccount = emptyMap(), // Gunakan spent bulanan default bila tanpa rentang kustom
-                totalZakatDisbursedRecorded = state.totalZakatDisbursedRecorded
+                totalZakatDisbursedRecorded = state.totalZakatDisbursedRecorded,
+                carryOverVaultBalance = 0.0,
+                endingVaultBalanceWithCarryOver = state.virtualInfaqVaultBalance.coerceAtLeast(0.0)
             )
         }
 
+        val entriesBefore = state.journalEntries.filter { dateRange.isEntryBeforeStart(it, offset) }
         val entries = state.journalEntries.filter { dateRange.containsJournalEntry(it, offset) }
         val distributions = state.infaqDistributions.filter { dateRange.containsDate(it.distributionDate) }
         val mutations = state.walletMutations.filter { dateRange.containsDate(it.date) }
         val rezeki = state.rezekiNonTunaiList.filter { dateRange.containsTimestamp(it.dateMillis) }
         val deposits = state.ibadahDeposits.filter { dateRange.containsTimestamp(it.dateMillis) }
 
-        val dateKeyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val filteredHistoryMap = state.sedekahSubuhState.historyMap.filterKeys { key ->
             try {
-                val parsed = dateKeyFormat.parse(key) ?: return@filterKeys false
+                val parsed = AmanahFormatters.parseIsoDateKey(key) ?: return@filterKeys false
                 dateRange.containsDate(parsed)
             } catch (_: Exception) {
                 false
@@ -464,9 +484,14 @@ object PdfPeriodFilterHelper {
             .filter { it.accountId == "acc_vault" || it.accountId == "acc_disbursed" || it.accountId == "acc_sedekah_extra" }
             .sumOf { it.debit }
 
+        val carryOverVaultCredits = entriesBefore.flatMap { it.lines }.filter { it.accountId == "acc_vault" }.sumOf { it.credit }
+        val carryOverVaultDebits = entriesBefore.flatMap { it.lines }.filter { it.accountId == "acc_vault" }.sumOf { it.debit }
+        val carryOverVaultBalance = carryOverVaultCredits - carryOverVaultDebits
+
         val vaultCredits = entries.flatMap { it.lines }.filter { it.accountId == "acc_vault" }.sumOf { it.credit }
         val vaultDebits = entries.flatMap { it.lines }.filter { it.accountId == "acc_vault" }.sumOf { it.debit }
-        val periodVaultNet = (vaultCredits - vaultDebits).coerceAtLeast(0.0)
+        val periodVaultNet = vaultCredits - vaultDebits
+        val endingVaultWithCarryOver = (carryOverVaultBalance + periodVaultNet).coerceAtLeast(0.0)
 
         val internalTransfer = mutations.sumOf { it.amount }
         val netSavings = kasabTotal + nonKasabTotal - consumptionTotal - purifiedInfaqTotal
@@ -517,7 +542,10 @@ object PdfPeriodFilterHelper {
             totalIncomeNonKasab = nonKasabTotal,
             totalConsumptionExpense = consumptionTotal,
             totalPurifiedInfaq = purifiedInfaqTotal,
-            virtualInfaqVaultBalance = periodVaultNet
+            virtualInfaqVaultBalance = endingVaultWithCarryOver,
+            rezekiNonTunaiList = rezeki,
+            isCustomPeriodScoped = true,
+            carryOverVaultBalance = carryOverVaultBalance
         )
 
         val auditSummary = ShariahComplianceAuditEngine.auditAllEntries(state.copy(journalEntries = entries))
@@ -547,7 +575,9 @@ object PdfPeriodFilterHelper {
             sliAnalysis = sliAnalysis,
             auditSummary = auditSummary,
             budgetSpentByAccount = budgetSpentMap,
-            totalZakatDisbursedRecorded = zakatDisbursed
+            totalZakatDisbursedRecorded = zakatDisbursed,
+            carryOverVaultBalance = carryOverVaultBalance,
+            endingVaultBalanceWithCarryOver = endingVaultWithCarryOver
         )
     }
 }

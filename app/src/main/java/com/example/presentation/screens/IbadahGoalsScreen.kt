@@ -73,7 +73,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,11 +96,9 @@ import com.example.core.ibadah.IbadahGoalType
 import com.example.core.receipt.ReceiptAttachment
 import com.example.core.receipt.ReceiptType
 import com.example.core.state.AmanahLedgerViewModel
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.EmeraldDark
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,10 +108,10 @@ fun IbadahGoalsScreen(
     onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+    val nf = AmanahFormatters.numberFormat()
 
     var selectedTabIndex by remember { mutableStateOf(0) }
     var showAddGoalDialog by remember { mutableStateOf(false) }
@@ -436,7 +434,6 @@ fun IbadahGoalsScreen(
                         items(state.ibadahDeposits, key = { it.id }) { deposit ->
                             val goal = state.ibadahGoals.firstOrNull { it.id == deposit.goalId }
                             val wallet = state.getWallet(deposit.sourceWalletId)
-                            val sdf = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("id", "ID"))
 
                             Card(
                                 colors = CardDefaults.cardColors(
@@ -459,7 +456,7 @@ fun IbadahGoalsScreen(
                                             fontSize = 14.sp
                                         )
                                         Text(
-                                            text = "${sdf.format(deposit.depositDate)} • Sumber: ${wallet?.name ?: "Kas"}",
+                                            text = "${AmanahFormatters.formatDateTimeShort(deposit.depositDate)} • Sumber: ${wallet?.name ?: "Kas"}",
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -601,7 +598,7 @@ private fun IbadahGoalCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+    val nf = AmanahFormatters.numberFormat()
     val progress = (goal.currentAccumulated / goal.targetAmount.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
     val percent = (progress * 100).toInt()
 
@@ -789,7 +786,7 @@ private fun IbadahGoalFormDialog(
     var typeExpanded by remember { mutableStateOf(false) }
     var walletExpanded by remember { mutableStateOf(false) }
 
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = AmanahFormatters.numberFormat()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1112,7 +1109,7 @@ private fun IbadahDepositDialog(
     var refNumber by remember { mutableStateOf("") }
 
     val remaining = (goal.targetAmount - goal.currentAccumulated).coerceAtLeast(0.0)
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+    val nf = AmanahFormatters.numberFormat()
 
     AlertDialog(
         onDismissRequest = onDismiss,

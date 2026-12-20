@@ -277,6 +277,95 @@
         }
       },
       "required": ["id", "title", "category", "estimatedValue", "dateMillis", "updatedAt"]
+    },
+    "FamilyLedgerGroup": {
+      "title": "FamilyLedgerGroup",
+      "description": "Shared family ledger group with invite code and bounded member UID list",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "readOnlyMemberUids": { "type": "array" },
+        "monthlyBudgetIdr": { "type": "number" },
+        "approvalThresholdIdr": { "type": "number" },
+        "sharedNote": { "type": "string" },
+        "updatedAtMillis": { "type": "number" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": ["id", "name", "inviteCode", "ownerUid", "memberUids", "updatedAt"]
+    },
+    "FamilyInviteIndex": {
+      "title": "FamilyInviteIndex",
+      "description": "Single-lookup invite code index mapping inviteCode document ID to familyId",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string" },
+        "familyId": { "type": "string" },
+        "familyName": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": ["inviteCode", "familyId", "ownerUid", "updatedAt"]
+    },
+    "FamilySharedEntry": {
+      "title": "FamilySharedEntry",
+      "description": "Shared transaction or infaq log authored by a family ledger member",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "title": { "type": "string" },
+        "categoryLabel": { "type": "string" },
+        "entryType": { "type": "string" },
+        "amount": { "type": "number" },
+        "currencyCode": { "type": "string" },
+        "walletName": { "type": "string" },
+        "hijriDateString": { "type": "string" },
+        "dateMillis": { "type": "number" },
+        "approvalStatus": { "type": "string" },
+        "approvedByUid": { "type": "string" },
+        "approvedByName": { "type": "string" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": ["id", "authorUid", "title", "entryType", "amount", "dateMillis", "updatedAt"]
+    },
+    "FamilySharedGoal": {
+      "title": "FamilySharedGoal",
+      "description": "Shared family savings or ibadah target goal contributed to by writable members",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "targetAmount": { "type": "number" },
+        "currentAmount": { "type": "number" },
+        "targetHijri": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "isCompleted": { "type": "boolean" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": ["id", "title", "targetAmount", "currentAmount", "createdByUid", "updatedAt"]
     }
   },
   "firestore": {
@@ -319,6 +408,22 @@
     "/amanah_users/{userId}/rezeki_non_tunai/{rezekiId}": {
       "schema": "RezekiNonTunaiRecord",
       "description": "Non-cash blessing and gratitude infaq records"
+    },
+    "/amanah_families/{familyId}": {
+      "schema": "FamilyLedgerGroup",
+      "description": "Shared family ledger group with invite code membership"
+    },
+    "/amanah_families/{familyId}/shared_entries/{entryId}": {
+      "schema": "FamilySharedEntry",
+      "description": "Shared ledger entries contributed by family members"
+    },
+    "/amanah_families/{familyId}/shared_goals/{goalId}": {
+      "schema": "FamilySharedGoal",
+      "description": "Shared savings and ibadah goals for the family group"
+    },
+    "/amanah_family_invites/{inviteCode}": {
+      "schema": "FamilyInviteIndex",
+      "description": "Invite code lookup index (get-only by exact code, no listing)"
     }
   }
 }

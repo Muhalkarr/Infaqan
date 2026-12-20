@@ -60,21 +60,71 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun changelog_registry_contains_versions_from_v0_to_v2_6() {
+    fun `changelog registry contains complete versions from v0_1 to v2_8`() {
         val versions = ChangelogRegistry.versions
         assertTrue(versions.isNotEmpty())
-        assertEquals("v2.6", versions.first().version)
+        assertEquals("v2.8.0", versions.first().version)
         assertTrue(versions.first().isLatest)
-        assertTrue(versions.any { it.version == "v2.5" })
-        assertTrue(versions.any { it.version == "v0.1" })
-        val v25 = versions.first { it.version == "v2.5" }
+        assertEquals(1, versions.count { it.isLatest })
+        assertTrue(versions.any { it.version == "v2.7.0" })
+        assertTrue(versions.any { it.version == "v2.6.0" })
+        assertTrue(versions.any { it.version == "v2.5.0" })
+        assertTrue(versions.any { it.version == "v2.3.0" })
+        assertTrue(versions.any { it.version == "v0.1.0" })
+
+        val v28 = versions.first { it.version == "v2.8.0" }
+        assertTrue(v28.highlights.any { it.contains("OCR Struk") })
+        assertTrue(v28.highlights.any { it.contains("Multi-Mata Uang") })
+        assertTrue(v28.highlights.any { it.contains("Kas Keluarga Bersama") })
+        assertTrue(v28.highlights.any { it.contains("Kewajiban Ibadah") })
+        assertTrue(v28.highlights.any { it.contains("Kuis Fiqih") })
+
+        val v25 = versions.first { it.version == "v2.5.0" }
         assertTrue(v25.highlights.any { it.contains("Muhalkarr") })
         assertTrue(v25.highlights.any { it.contains("Kamera") })
         assertTrue(v25.highlights.any { it.contains("000") })
-        val v26 = versions.first()
+
+        val v26 = versions.first { it.version == "v2.6.0" }
         assertTrue(v26.highlights.any { it.contains("Center Docked") })
         assertTrue(v26.highlights.any { it.contains("Sidebar") })
         assertTrue(v26.highlights.any { it.contains("Rezeki") })
+    }
+
+    @Test
+    fun feedback_composer_draft_persists_and_clears_across_dismissals() {
+        val tempDir = java.nio.file.Files.createTempDirectory("feedback_draft_test").toFile()
+        try {
+            assertNull(FeedbackRepository.loadComposerDraftFromDir(tempDir))
+
+            val draft = com.example.core.feedback.FeedbackComposerDraft(
+                type = FeedbackType.BUG_REPORT,
+                rating = 4,
+                message = "Masukan belum terkirim saat tidak sengaja tergeser",
+                contact = "081298765432",
+                editingFeedbackId = "fb_123"
+            )
+            FeedbackRepository.saveComposerDraftToDir(tempDir, draft)
+
+            val restored = FeedbackRepository.loadComposerDraftFromDir(tempDir)
+            assertNotNull(restored)
+            assertEquals(FeedbackType.BUG_REPORT, restored!!.type)
+            assertEquals(4, restored.rating)
+            assertEquals("Masukan belum terkirim saat tidak sengaja tergeser", restored.message)
+            assertEquals("081298765432", restored.contact)
+            assertEquals("fb_123", restored.editingFeedbackId)
+
+            FeedbackRepository.clearComposerDraftInDir(tempDir)
+            assertNull(FeedbackRepository.loadComposerDraftFromDir(tempDir))
+
+            // Saving an empty draft automatically clears instead of writing junk
+            FeedbackRepository.saveComposerDraftToDir(
+                tempDir,
+                com.example.core.feedback.FeedbackComposerDraft(message = "   ", contact = "")
+            )
+            assertNull(FeedbackRepository.loadComposerDraftFromDir(tempDir))
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 
     @Test
@@ -460,6 +510,21 @@ class ExampleUnitTest {
         )
         assertEquals(10_000.0, expenseWithRoundUp.totalDebit, 0.01)
         assertEquals(9_000.0, expenseWithRoundUp.primaryAmount, 0.01)
+    }
+
+    @Test
+    fun notification_master_switch_defaults_to_off_on_fresh_install() {
+        val defaultConfig = com.example.core.notification.AmanahNotificationConfig()
+        assertFalse(defaultConfig.isMasterEnabled)
+        assertEquals(0, defaultConfig.activeChannelCount())
+        assertEquals("Semua pengingat notifikasi nonaktif", defaultConfig.summarySubtitle())
+
+        assertFalse(com.example.core.notification.AmanahNotificationConfig.fromJson(null).isMasterEnabled)
+        assertFalse(com.example.core.notification.AmanahNotificationConfig.fromJson("").isMasterEnabled)
+
+        val enabledConfig = defaultConfig.copy(isMasterEnabled = true)
+        assertTrue(enabledConfig.isMasterEnabled)
+        assertEquals(3, enabledConfig.activeChannelCount())
     }
 }
 

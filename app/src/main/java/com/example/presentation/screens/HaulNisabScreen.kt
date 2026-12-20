@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Info
@@ -47,7 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import com.example.core.zakat.HaulAndHijriAlertEngine
+import com.example.presentation.components.DalilCrossLinkDialog
+import com.example.presentation.components.HaulAndCashflowProjectionCard
+import com.example.presentation.components.HaulAndHijriAlertBanner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -70,6 +75,7 @@ import com.example.ui.theme.White70
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.isTactical
 import com.example.ui.theme.TacticalSubScreenHeader
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.CyberNeonGreen
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,9 +84,25 @@ fun HaulNisabScreen(
     viewModel: AmanahLedgerViewModel,
     onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {},
-    onNavigateToZakatReport: () -> Unit = {}
+    onNavigateToZakatReport: () -> Unit = {},
+    onNavigateToZakatMaalAccount: () -> Unit = {},
+    onNavigateToNotificationSettings: () -> Unit = {},
+    onNavigateToIslamicGrounding: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val alertSummary = remember(
+        state.zakatMaalAutoSummary,
+        state.journalEntries,
+        state.infaqDistributions,
+        state.selectedHijriOffset
+    ) {
+        HaulAndHijriAlertEngine.evaluate(
+            summary = state.zakatMaalAutoSummary,
+            journalEntries = state.journalEntries,
+            infaqDistributions = state.infaqDistributions,
+            hijriOffsetDays = state.selectedHijriOffset
+        )
+    }
 
     var goldPriceInput by remember(state.goldPricePerGram) {
         mutableStateOf(state.goldPricePerGram.toLong().toString())
@@ -88,6 +110,19 @@ fun HaulNisabScreen(
 
     val progress = (state.totalAssets / state.nisabThreshold).toFloat().coerceIn(0.0f, 1.0f)
     val animatedProgress by animateFloatAsState(targetValue = progress, label = "nisab_progress")
+
+    var showDalilDialog by remember { mutableStateOf(false) }
+
+    if (showDalilDialog) {
+        DalilCrossLinkDialog(
+            topicTitle = "Haul & Nisab Zakat",
+            quranTagKeyword = "nisab",
+            hadithTagKeyword = "haul",
+            qawaidTagKeyword = "haul",
+            onDismiss = { showDalilDialog = false },
+            onOpenFullFiqhScreen = onNavigateToIslamicGrounding
+        )
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -98,6 +133,12 @@ fun HaulNisabScreen(
                     subCode = "RADAR//NISAB-HAUL-06",
                     onBack = onNavigateBack,
                     trailingActions = {
+                        IconButton(
+                            onClick = { showDalilDialog = true },
+                            modifier = Modifier.testTag("haul_dalil_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "Landasan Dalil Haul & Nisab", tint = MaterialTheme.colorScheme.primary)
+                        }
                         IconButton(
                             onClick = onOpenDrawer,
                             modifier = Modifier.testTag("haul_menu_sidebar_button")
@@ -135,6 +176,16 @@ fun HaulNisabScreen(
                         )
                     },
                     actions = {
+                        IconButton(
+                            onClick = { showDalilDialog = true },
+                            modifier = Modifier.testTag("haul_dalil_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = "Landasan Dalil Haul & Nisab",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                         IconButton(
                             onClick = onOpenDrawer,
                             modifier = Modifier.testTag("haul_menu_sidebar_button")
@@ -224,6 +275,14 @@ fun HaulNisabScreen(
                 }
             }
 
+            // 1B. Peringatan Proaktif Hitung Mundur Haul & Pengingat Bulanan Hijriyah
+            HaulAndHijriAlertBanner(
+                alertSummary = alertSummary,
+                onOpenZakatAccount = onNavigateToZakatMaalAccount,
+                onOpenNotifications = onNavigateToNotificationSettings,
+                isMasked = state.securityConfig.isMaskBalance
+            )
+
             // 2. Haul Method Comparison (Lunar Hijri vs Solar Gregorian)
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -302,6 +361,12 @@ fun HaulNisabScreen(
                 }
             }
 
+            // 2B. Proyeksi Saldo Saat Haul 354 Hari & Kebutuhan Dana Darurat
+            HaulAndCashflowProjectionCard(
+                state = state,
+                isMasked = state.securityConfig.isMaskBalance
+            )
+
             // 3. Konfigurasi Harga Emas Pasar
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -352,7 +417,7 @@ fun HaulNisabScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     val updateTimeStr = if (state.goldPriceLastUpdatedMillis > 0) {
-                        java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale("id", "ID")).format(java.util.Date(state.goldPriceLastUpdatedMillis))
+                        AmanahFormatters.formatDateTimeShort(state.goldPriceLastUpdatedMillis)
                     } else {
                         "Standar Acuan BAZNAS"
                     }
@@ -392,6 +457,23 @@ fun HaulNisabScreen(
                         }
                     }
                 }
+            }
+
+            OutlinedButton(
+                onClick = onNavigateToZakatMaalAccount,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("haul_nisab_open_zakat_account_btn"),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.Savings, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Kelola Rekening Zakat Wajib & Auto-Sisih",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
             }
 
             Button(

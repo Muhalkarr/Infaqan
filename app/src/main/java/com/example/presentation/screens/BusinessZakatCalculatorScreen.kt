@@ -32,7 +32,7 @@ import androidx.compose.material.icons.filled.CleanHands
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonetizationOn
-import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Verified
@@ -59,7 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,8 +80,7 @@ import com.example.core.gold.GoldPriceManager
 import com.example.core.state.AmanahLedgerViewModel
 import com.example.presentation.components.ExperimentalBadge
 import com.example.presentation.components.ExperimentalNoticeCard
-import java.text.NumberFormat
-import java.util.Locale
+import com.example.core.util.AmanahFormatters
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,11 +91,11 @@ fun BusinessZakatCalculatorScreen(
     onOpenDrawer: () -> Unit
 ) {
     val context = LocalContext.current
-    val state by viewModel.uiState.collectAsState()
-    val goldPrice by GoldPriceManager.goldPriceFlow.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val goldPrice by GoldPriceManager.goldPriceFlow.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Zakat Perniagaan, 1: Saham & Portofolio Syariah
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = AmanahFormatters.numberFormat()
     val nisab85gThreshold = goldPrice * 85.0
 
     // Tab 0 State: Zakat Perniagaan
@@ -178,7 +177,7 @@ fun BusinessZakatCalculatorScreen(
                     onClick = { selectedTab = 1 },
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Default.ShowChart, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null, modifier = Modifier.size(15.dp))
                             Text("Saham & Reksadana", fontSize = 11.sp, fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal)
                         }
                     }

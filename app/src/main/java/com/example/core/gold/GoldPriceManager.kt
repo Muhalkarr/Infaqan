@@ -1,15 +1,16 @@
 package com.example.core.gold
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
+import com.example.core.util.AmanahFormatters
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
+@Immutable
 data class GoldPricePoint(
     val dateLabel: String,
     val timestamp: Long,
@@ -17,6 +18,7 @@ data class GoldPricePoint(
     val source: String = "Standar SK BAZNAS / Logam Mulia"
 )
 
+@Immutable
 data class CurrencyConversionItem(
     val unitName: String,
     val weightDescription: String,
@@ -85,8 +87,6 @@ object GoldPriceManager {
     }
 
     private fun generateDefaultHistory(basePrice: Double): List<GoldPricePoint> {
-        val cal = java.util.Calendar.getInstance()
-        val sdf = SimpleDateFormat("dd MMM", Locale("id", "ID"))
         val deltas = listOf(-18_000.0, -12_000.0, -5_000.0, +8_000.0, +15_000.0, -4_000.0, 0.0)
         val list = mutableListOf<GoldPricePoint>()
 
@@ -97,7 +97,7 @@ object GoldPriceManager {
             val price = (basePrice + deltas[6 - i]).coerceAtLeast(1_000_000.0)
             list.add(
                 GoldPricePoint(
-                    dateLabel = sdf.format(pointCal.time),
+                    dateLabel = AmanahFormatters.formatDayMonthZeroPad(pointCal.time),
                     timestamp = pointCal.timeInMillis,
                     pricePerGram = price,
                     source = if (i == 0) "SK BAZNAS Terkini" else "Historis BAZNAS"
@@ -107,24 +107,23 @@ object GoldPriceManager {
         return list
     }
 
-    fun updateGoldPrice(context: Context, newPrice: Double) {
+    fun updateGoldPrice(context: Context, newPrice: Double, source: String = "Pembaruan Pengguna") {
         if (newPrice <= 0.0) return
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         sp.edit().putFloat(KEY_CUSTOM_GOLD_PRICE, newPrice.toFloat()).apply()
         _goldPriceFlow.value = newPrice
 
         // Append to history
-        val sdf = SimpleDateFormat("dd MMM", Locale("id", "ID"))
         val now = Date()
+        val todayLabel = AmanahFormatters.formatDayMonthZeroPad(now)
         val newPoint = GoldPricePoint(
-            dateLabel = sdf.format(now),
+            dateLabel = todayLabel,
             timestamp = now.time,
             pricePerGram = newPrice,
-            source = "Pembaruan Pengguna"
+            source = source
         )
         val currentHistory = _historyFlow.value.toMutableList()
         // Replace today's point if exists or add
-        val todayLabel = sdf.format(now)
         val existingIdx = currentHistory.indexOfFirst { it.dateLabel == todayLabel }
         if (existingIdx >= 0) {
             currentHistory[existingIdx] = newPoint

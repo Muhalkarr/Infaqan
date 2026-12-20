@@ -1,5 +1,6 @@
 package com.example.core.qardh
 
+import androidx.compose.runtime.Immutable
 import com.example.core.receipt.ReceiptAttachment
 import java.util.Date
 import java.util.UUID
@@ -16,6 +17,7 @@ enum class QardhStatus(val displayName: String) {
     DIIKHLASKAN_SEDEKAH("Diikhlaskan Menjadi Sedekah")
 }
 
+@Immutable
 data class QardhInstallment(
     val id: String = UUID.randomUUID().toString(),
     val qardhId: String,
@@ -27,6 +29,7 @@ data class QardhInstallment(
     val linkedJournalEntryId: String? = null
 )
 
+@Immutable
 data class QardhRecord(
     val id: String = UUID.randomUUID().toString(),
     val type: QardhType = QardhType.HUTANG_SAYA,

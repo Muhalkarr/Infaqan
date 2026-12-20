@@ -12,26 +12,60 @@ import androidx.core.content.FileProvider
 import com.example.core.accounting.Account
 import com.example.core.accounting.AccountCategory
 import com.example.core.accounting.JournalEntry
+import com.example.core.calendar.HijriCalendarEngine
 import com.example.core.ibadah.IbadahGoal
+import com.example.core.infaq.InfaqDistributionRecord
 import com.example.core.qardh.QardhRecord
 import com.example.core.qardh.QardhType
 import com.example.core.qardh.QardhStatus
 import com.example.core.state.AmanahLedgerUiState
+import com.example.core.util.AmanahFormatters
 import com.example.core.wallet.WalletAccount
+import com.example.core.wallet.WalletCurrencyConfig
 import java.io.File
 import java.io.FileOutputStream
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 object DocumentExporter {
 
-    private val rupiahFormat = NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply {
-        maximumFractionDigits = 0
+    private fun rupiahFormat() = AmanahFormatters.currencyFormat()
+    private fun formatDateLong(date: Date) = AmanahFormatters.formatDateLong(date)
+    private fun formatDateSlashTime(date: Date) = AmanahFormatters.formatDateSlashTime(date)
+
+    private val ibadahObligationPrefixes = listOf("Fidyah", "Kafarat", "Wakaf", "Qurban")
+
+    private fun formatHijriLabel(date: Date, hijriOffsetDays: Int): String {
+        val h = HijriCalendarEngine.fromGregorian(date = date, maghribHour = 24, manualOffsetDays = hijriOffsetDays)
+        return "${h.day} ${h.monthName} ${h.year} H"
     }
-    private val dateFormat = SimpleDateFormat("dd MMMM yyyy", Locale("id", "ID"))
-    private val shortDateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("id", "ID"))
+
+    private fun appendIbadahObligationsCsvSection(
+        sb: StringBuilder,
+        infaqDistributions: List<InfaqDistributionRecord>,
+        hijriOffsetDays: Int
+    ) {
+        val records = infaqDistributions.filter { rec ->
+            ibadahObligationPrefixes.any { rec.programName.startsWith(it, ignoreCase = true) }
+        }
+        sb.append("=== REKAPITULASI KEWAJIBAN IBADAH & SOSIAL (FIDYAH, KAFARAT, WAKAF, QURBAN) ===\n")
+        sb.append("Kategori;Jumlah Catatan;Total Nominal (Rp)\n")
+        for (prefix in ibadahObligationPrefixes) {
+            val matched = records.filter { it.programName.startsWith(prefix, ignoreCase = true) }
+            sb.append("$prefix;${matched.size};${matched.sumOf { it.amount }.toLong()}\n")
+        }
+        sb.append("TOTAL KEWAJIBAN IBADAH;${records.size};${records.sumOf { it.amount }.toLong()}\n")
+        if (records.isNotEmpty()) {
+            sb.append("Tanggal Masehi;Tanggal Hijriah;Program;Penerima;Asnaf;Nominal (Rp)\n")
+            for (r in records) {
+                val gDate = formatDateSlashTime(r.distributionDate)
+                val hDate = formatHijriLabel(r.distributionDate, hijriOffsetDays)
+                val prog = r.programName.replace(";", ",")
+                val rec = r.recipientName.replace(";", ",")
+                sb.append("$gDate;$hDate;$prog;$rec;${r.asnafCategory.displayName};${r.amount.toLong()}\n")
+            }
+        }
+        sb.append("\n")
+    }
 
     fun generateCsvReport(
         entries: List<JournalEntry>,
@@ -39,31 +73,39 @@ object DocumentExporter {
         accounts: List<Account>,
         qardhRecords: List<QardhRecord>,
         ibadahGoals: List<IbadahGoal>,
-        getWalletBalance: (String) -> Double
+        getWalletBalance: (String) -> Double,
+        hijriOffsetDays: Int = 0,
+        walletCurrencyConfig: WalletCurrencyConfig = WalletCurrencyConfig(),
+        infaqDistributions: List<InfaqDistributionRecord> = emptyList()
     ): String {
         val sb = StringBuilder()
+        val now = Date()
         // Header
         sb.append("LAPORAN KEUANGAN SYARIAH AMANAH LEDGER (INFAQAN)\n")
-        sb.append("Tanggal Ekspor;${dateFormat.format(Date())}\n\n")
+        sb.append("Tanggal Ekspor;${formatDateLong(now)}\n")
+        sb.append("Tanggal Hijriah;${formatHijriLabel(now, hijriOffsetDays)}\n\n")
 
         // 1. Wallets
-        sb.append("=== DAFTAR KANTONG / REKENING KAS ===\n")
-        sb.append("Nama Kantong;Tipe;Saldo Saat Ini;No Rekening;Catatan\n")
+        sb.append("=== DAFTAR KANTONG / REKENING KAS (MULTI-MATA UANG) ===\n")
+        sb.append("Nama Kantong;Tipe;Mata Uang;Saldo Saat Ini;Kurs IDR;Ekuivalen IDR;No Rekening;Catatan\n")
         for (w in wallets) {
             val balance = getWalletBalance(w.id)
-            sb.append("${w.name};${w.type.displayName};$balance;${w.accountNumber};${w.notes}\n")
+            val rate = walletCurrencyConfig.getForWallet(w.id)
+            val idrEq = walletCurrencyConfig.toIdrEquivalent(w.id, balance)
+            sb.append("${w.name.replace(";", ",")};${w.type.displayName};${rate.currencyCode};$balance;${rate.rateToIdr.toLong()};${idrEq.toLong()};${w.accountNumber};${w.notes.replace(";", ",")}\n")
         }
         sb.append("\n")
 
         // 2. Transactions
         sb.append("=== JURNAL TRANSAKSI & MUTASI ===\n")
-        sb.append("Tanggal;ID Transaksi;Deskripsi;Tipe Transaksi;Total Nominal (Rp);Status\n")
+        sb.append("Tanggal Masehi;Tanggal Hijriah;ID Transaksi;Deskripsi;Tipe Transaksi;Total Nominal (Rp);Status\n")
         for (e in entries) {
-            val dateStr = shortDateFormat.format(e.gregorianDate)
+            val dateStr = formatDateSlashTime(e.gregorianDate)
+            val hijriStr = formatHijriLabel(e.gregorianDate, hijriOffsetDays)
             val desc = e.description.replace(";", ",")
             val type = e.transactionType
             val amt = e.primaryAmount
-            sb.append("$dateStr;${e.id};$desc;$type;$amt;${if (e.isBalanced) "SEIMBANG" else "INVALID"}\n")
+            sb.append("$dateStr;$hijriStr;${e.id};$desc;$type;$amt;${if (e.isBalanced) "SEIMBANG" else "INVALID"}\n")
         }
         sb.append("\n")
 
@@ -71,7 +113,7 @@ object DocumentExporter {
         sb.append("=== CATATAN HUTANG PIUTANG (QARDHUL HASAN) ===\n")
         sb.append("Jenis;Nama Pihak;Total Pinjaman;Sisa Belum Lunas;Status;Saksi;Keterangan\n")
         for (q in qardhRecords) {
-            sb.append("${q.type.title};${q.counterpartyName};${q.totalAmount};${q.remainingAmount};${q.status.displayName};${q.witnessName};${q.notes}\n")
+            sb.append("${q.type.title};${q.counterpartyName};${q.totalAmount};${q.remainingAmount};${q.status.displayName};${q.witnessName};${q.notes.replace(";", ",")}\n")
         }
         sb.append("\n")
 
@@ -82,6 +124,10 @@ object DocumentExporter {
             val pct = (g.progressRatio * 100).toInt()
             sb.append("${g.title};${g.type.title};${g.targetAmount};${g.currentAccumulated};$pct%;${if (g.isCompleted) "TERCAPAI" else "BERJALAN"}\n")
         }
+        sb.append("\n")
+
+        // 5. Ibadah Obligations (Fidyah, Kafarat, Wakaf, Qurban)
+        appendIbadahObligationsCsvSection(sb, infaqDistributions, hijriOffsetDays)
 
         return sb.toString()
     }
@@ -102,27 +148,34 @@ object DocumentExporter {
         val totalHutang = activePayables.sumOf { it.remainingAmount }
         val netWorth = totalWalletBalance + totalPiutang - totalHutang
 
+        val now = Date()
+        val cfg = state.walletCurrencyConfig
+        val totalLiquidityIdr = state.wallets.sumOf { cfg.toIdrEquivalent(it.id, state.getWalletBalance(it.id)) }
         sb.append("=== LAPORAN KONDISI FINANSIAL KOMPREHENSIF SYARIAH ===\n")
         sb.append("Aplikasi;Amanah Ledger (Infaqan Syariah)\n")
         sb.append("Nama Pemilik;${state.userNameKasMukmin}\n")
-        sb.append("Tanggal Ekspor;${dateFormat.format(Date())}\n\n")
+        sb.append("Tanggal Ekspor;${formatDateLong(now)}\n")
+        sb.append("Tanggal Hijriah;${formatHijriLabel(now, state.selectedHijriOffset)}\n\n")
 
         // 1. Executive Summary / Neraca
         sb.append("=== RINGKASAN NERACA KEKAYAAN BERSIH (NET WORTH) ===\n")
         sb.append("Komponen Keuangan;Total Nominal (Rp);Keterangan\n")
-        sb.append("Total Saldo Seluruh Dompet / Bank;${totalWalletBalance.toLong()};Dana likuid tersedia\n")
+        sb.append("Total Saldo Seluruh Dompet / Bank (Nominal);${totalWalletBalance.toLong()};Dana likuid tercatat\n")
+        sb.append("Total Likuiditas Ekuivalen IDR (Termasuk Valas);${totalLiquidityIdr.toLong()};Konversi kurs editable ke IDR\n")
         sb.append("Total Piutang Kebajikan Aktif (Hak Tagih);${totalPiutang.toLong()};Dana dipinjamkan tanpa bunga\n")
         sb.append("Total Hutang Kewajiban Aktif;${totalHutang.toLong()};Kewajiban bayar yang belum lunas\n")
         sb.append("Kekayaan Bersih Hakiki (Net Worth);${netWorth.toLong()};Aset Bersih (Saldo + Piutang - Hutang)\n\n")
 
         // 2. Wallets
-        sb.append("=== RINCIAN SALDO KANTONG KAS & REKENING BANK ===\n")
-        sb.append("Nama Kantong;Tipe Akun;Nomor Rekening;Saldo Saat Ini (Rp);Catatan\n")
+        sb.append("=== RINCIAN SALDO KANTONG KAS & REKENING BANK (MULTI-MATA UANG) ===\n")
+        sb.append("Nama Kantong;Tipe Akun;Nomor Rekening;Mata Uang;Saldo Asli;Kurs IDR;Ekuivalen IDR;Catatan\n")
         for (w in state.wallets) {
             val balance = state.getWalletBalance(w.id)
-            sb.append("${w.name};${w.type.displayName};'${w.accountNumber};${balance.toLong()};${w.notes.replace(";", ",")}\n")
+            val rate = cfg.getForWallet(w.id)
+            val idrEq = cfg.toIdrEquivalent(w.id, balance)
+            sb.append("${w.name.replace(";", ",")};${w.type.displayName};'${w.accountNumber};${rate.currencyCode};${balance.toLong()};${rate.rateToIdr.toLong()};${idrEq.toLong()};${w.notes.replace(";", ",")}\n")
         }
-        sb.append("TOTAL SALDO KAS;;;${totalWalletBalance.toLong()};\n\n")
+        sb.append("TOTAL LIKUIDITAS EKUIVALEN IDR;;;;;;${totalLiquidityIdr.toLong()};\n\n")
 
         // 3. Receivables (Piutang Qardhul Hasan)
         sb.append("=== BUKU PIUTANG KEBAJIKAN (QARDHUL HASAN DIBERIKAN) ===\n")
@@ -130,9 +183,8 @@ object DocumentExporter {
         if (receivables.isEmpty()) {
             sb.append("Tidak ada piutang yang tercatat;;;;;;;\n")
         } else {
-            val sdf = SimpleDateFormat("dd/MM/yyyy", Locale("id", "ID"))
             for (q in receivables) {
-                val due = q.dueDateMillis?.let { sdf.format(Date(it)) } ?: "Tanpa Batas"
+                val due = q.dueDateMillis?.let { AmanahFormatters.formatDateSlash(Date(it)) } ?: "Tanpa Batas"
                 sb.append("${q.counterpartyName};${q.contactInfo};${q.totalAmount.toLong()};${q.remainingAmount.toLong()};$due;${q.status.displayName};${q.witnessName};${q.notes.replace(";", ",")}\n")
             }
             sb.append("TOTAL PIUTANG AKTIF;;;${totalPiutang.toLong()};;;;\n")
@@ -145,9 +197,8 @@ object DocumentExporter {
         if (payables.isEmpty()) {
             sb.append("Alhamdulillah tidak ada hutang yang tercatat;;;;;;;\n")
         } else {
-            val sdf = SimpleDateFormat("dd/MM/yyyy", Locale("id", "ID"))
             for (q in payables) {
-                val due = q.dueDateMillis?.let { sdf.format(Date(it)) } ?: "Tanpa Batas"
+                val due = q.dueDateMillis?.let { AmanahFormatters.formatDateSlash(Date(it)) } ?: "Tanpa Batas"
                 sb.append("${q.counterpartyName};${q.contactInfo};${q.totalAmount.toLong()};${q.remainingAmount.toLong()};$due;${q.status.displayName};${q.witnessName};${q.notes.replace(";", ",")}\n")
             }
             sb.append("TOTAL HUTANG KEWAJIBAN;;;${totalHutang.toLong()};;;;\n")
@@ -166,7 +217,10 @@ object DocumentExporter {
         sb.append("Estimasi Zakat Maal (2.5%);${zakatEstimation.toLong()};Rupiah\n")
         sb.append("Titipan Saldo Infaq Vault;${state.virtualInfaqVaultBalance.toLong()};Rupiah\n\n")
 
-        // 6. Catatan Syariah
+        // 6. Ibadah Obligations (Fidyah, Kafarat, Wakaf, Qurban)
+        appendIbadahObligationsCsvSection(sb, state.infaqDistributions, state.selectedHijriOffset)
+
+        // 7. Catatan Syariah
         sb.append("=== CATATAN INTEGRITAS SYARIAH ===\n")
         sb.append("Dokumen ini dihasilkan secara otomatis oleh Amanah Ledger.\n")
         sb.append("Sistem mengacu pada prinsip akuntansi berpasangan (double-entry) dan bebas bunga riba (QS. Al-Baqarah: 275-282).\n")
@@ -280,7 +334,7 @@ object DocumentExporter {
 
         canvas.drawText("LAPORAN KEUANGAN AMANAH LEDGER & ZISWAF", 40f, y, paintTitle)
         y += 16f
-        canvas.drawText("Sistem Pembukuan Syariah Double-Entry • Dicetak pada: ${dateFormat.format(Date())}", 40f, y, paintSubtitle)
+        canvas.drawText("Sistem Pembukuan Syariah Double-Entry • Dicetak pada: ${formatDateLong(Date())}", 40f, y, paintSubtitle)
         y += 12f
         canvas.drawLine(40f, y, 555f, y, paintLine)
         y += 20f
@@ -289,21 +343,22 @@ object DocumentExporter {
         canvas.drawText("RINGKASAN ARUS KAS & AMANAH", 40f, y, paintHeader)
         y += 18f
 
+        val rf = rupiahFormat()
         val totalNetCash = wallets.sumOf { getWalletBalance(it.id) }
         canvas.drawText("• Total Saldo Kas & Rekening:", 45f, y, paintBody)
-        canvas.drawText(rupiahFormat.format(totalNetCash), 360f, y, paintGreen)
+        canvas.drawText(rf.format(totalNetCash), 360f, y, paintGreen)
         y += 15f
 
         canvas.drawText("• Total Pendapatan Halal:", 45f, y, paintBody)
-        canvas.drawText(rupiahFormat.format(totalIncome), 360f, y, paintBody)
+        canvas.drawText(rf.format(totalIncome), 360f, y, paintBody)
         y += 15f
 
         canvas.drawText("• Total Belanja & Pengeluaran:", 45f, y, paintBody)
-        canvas.drawText(rupiahFormat.format(totalExpense), 360f, y, paintBody)
+        canvas.drawText(rf.format(totalExpense), 360f, y, paintBody)
         y += 15f
 
         canvas.drawText("• Total Infaq/Zakat Tersalurkan:", 45f, y, paintBody)
-        canvas.drawText(rupiahFormat.format(totalInfaqDisbursed), 360f, y, paintGreen)
+        canvas.drawText(rf.format(totalInfaqDisbursed), 360f, y, paintGreen)
         y += 22f
 
         // Saldo Per Kantong (Seluruh kantong)
@@ -319,7 +374,7 @@ object DocumentExporter {
             for (i in wrappedName.indices) {
                 canvas.drawText(wrappedName[i], 45f, y + (i * 11f), paintBody)
             }
-            canvas.drawText(rupiahFormat.format(bal), 360f, y, paintBody)
+            canvas.drawText(rf.format(bal), 360f, y, paintBody)
             y += itemHeight
         }
         y += 10f
@@ -344,9 +399,8 @@ object DocumentExporter {
         y += 18f
         y = drawTransactionsHeader(canvas, y)
 
-        val sdf = SimpleDateFormat("dd/MM/yy", Locale("id", "ID"))
         for (e in entries) {
-            val dt = sdf.format(e.gregorianDate)
+            val dt = AmanahFormatters.formatDateCompactSlash(e.gregorianDate)
             val descLines = FinancialPdfGenerator.wrapText(e.description, paintBody, 235f)
             val type = when (e.transactionType) {
                 "INFLOW" -> "Pemasukan"
@@ -355,7 +409,7 @@ object DocumentExporter {
                 "TRANSFER" -> "Transfer"
                 else -> e.transactionType
             }
-            val amt = rupiahFormat.format(e.totalDebit)
+            val amt = rf.format(e.totalDebit)
             val rowHeight = 15f + (descLines.size - 1) * 11f
 
             ensureSpace(rowHeight) { c, topY -> drawTransactionsHeader(c, topY) }
@@ -390,7 +444,7 @@ object DocumentExporter {
     ): File {
         val outputDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val ext = if (extension.startsWith(".")) extension else ".$extension"
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        val timestamp = AmanahFormatters.formatFileTimestamp(Date())
         val file = File(outputDir, "${prefix}_$timestamp$ext")
         val contentWithBom = if (ext.equals(".csv", ignoreCase = true) && !content.startsWith("\uFEFF")) {
             "\uFEFF$content"
@@ -424,35 +478,37 @@ object DocumentExporter {
         entries: List<JournalEntry>,
         accounts: List<Account>,
         startDate: Date?,
-        endDate: Date?
+        endDate: Date?,
+        hijriOffsetDays: Int = 0
     ): String {
         val accountMap = accounts.associateBy { it.id }
+        val now = Date()
         val sb = StringBuilder()
         sb.append("=== RIWAYAT TRANSAKSI JURNAL (AMANAH LEDGER) ===\n")
-        sb.append("Tanggal Ekspor;${dateFormat.format(Date())}\n")
+        sb.append("Tanggal Ekspor;${formatDateLong(now)}\n")
+        sb.append("Tanggal Hijriah Ekspor;${formatHijriLabel(now, hijriOffsetDays)}\n")
         val periodStr = when {
-            startDate != null && endDate != null -> "${dateFormat.format(startDate)} s/d ${dateFormat.format(endDate)}"
-            startDate != null -> "Sejak ${dateFormat.format(startDate)}"
-            endDate != null -> "Hingga ${dateFormat.format(endDate)}"
+            startDate != null && endDate != null -> "${formatDateLong(startDate)} s/d ${formatDateLong(endDate)}"
+            startDate != null -> "Sejak ${formatDateLong(startDate)}"
+            endDate != null -> "Hingga ${formatDateLong(endDate)}"
             else -> "Semua Waktu"
         }
         sb.append("Rentang Periode;$periodStr\n")
         sb.append("Total Transaksi;${entries.size} entri\n\n")
 
-        sb.append("Tanggal;Waktu;ID Transaksi;Deskripsi;Tipe Transaksi;Akun Debit;Akun Kredit;Nominal Debit (Rp);Nominal Kredit (Rp);Status Seimbang\n")
-        val timeFormat = SimpleDateFormat("HH:mm", Locale("id", "ID"))
-        val dateOnlyFormat = SimpleDateFormat("dd/MM/yyyy", Locale("id", "ID"))
+        sb.append("Tanggal Masehi;Tanggal Hijriah;Waktu;ID Transaksi;Deskripsi;Tipe Transaksi;Akun Debit;Akun Kredit;Nominal Debit (Rp);Nominal Kredit (Rp);Status Seimbang\n")
 
         for (e in entries) {
-            val dStr = dateOnlyFormat.format(e.gregorianDate)
-            val tStr = timeFormat.format(e.gregorianDate)
+            val dStr = AmanahFormatters.formatDateSlash(e.gregorianDate)
+            val hStr = formatHijriLabel(e.gregorianDate, hijriOffsetDays)
+            val tStr = AmanahFormatters.formatTimeHm(e.gregorianDate)
             val desc = e.description.replace(";", ",").replace("\n", " ")
             val debitAccounts = e.lines.filter { it.debit > 0 }.joinToString(" + ") { accountMap[it.accountId]?.name ?: it.accountId }
             val creditAccounts = e.lines.filter { it.credit > 0 }.joinToString(" + ") { accountMap[it.accountId]?.name ?: it.accountId }
             val debitAmt = e.primaryAmount.toLong()
             val creditAmt = e.totalCredit.toLong()
             val isBalancedStr = if (e.isBalanced) "SEIMBANG" else "TIDAK SEIMBANG"
-            sb.append("$dStr;$tStr;${e.id};$desc;${e.transactionType};$debitAccounts;$creditAccounts;$debitAmt;$creditAmt;$isBalancedStr\n")
+            sb.append("$dStr;$hStr;$tStr;${e.id};$desc;${e.transactionType};$debitAccounts;$creditAccounts;$debitAmt;$creditAmt;$isBalancedStr\n")
         }
 
         return sb.toString()
@@ -476,10 +532,9 @@ object DocumentExporter {
         endDate: Date?
     ): String {
         val accountMap = accounts.associateBy { it.id }
-        val isoFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val isoTimestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
-        val sDateStr = startDate?.let { "\"${isoFormat.format(it)}\"" } ?: "null"
-        val eDateStr = endDate?.let { "\"${isoFormat.format(it)}\"" } ?: "null"
+        val isoTimestamp = AmanahFormatters.formatIsoUtcTimestamp(Date())
+        val sDateStr = startDate?.let { "\"${AmanahFormatters.formatIsoDateKey(it)}\"" } ?: "null"
+        val eDateStr = endDate?.let { "\"${AmanahFormatters.formatIsoDateKey(it)}\"" } ?: "null"
 
         val sb = StringBuilder()
         sb.append("{\n")
@@ -493,14 +548,13 @@ object DocumentExporter {
         sb.append("  \"total_records\": ${entries.size},\n")
         sb.append("  \"transactions\": [\n")
 
-        val displayFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("id", "ID"))
         for (i in entries.indices) {
             val e = entries[i]
             val isLast = (i == entries.size - 1)
             sb.append("    {\n")
             sb.append("      \"id\": \"${escapeJson(e.id)}\",\n")
             sb.append("      \"timestamp\": ${e.gregorianDate.time},\n")
-            sb.append("      \"date_formatted\": \"${displayFormat.format(e.gregorianDate)}\",\n")
+            sb.append("      \"date_formatted\": \"${formatDateSlashTime(e.gregorianDate)}\",\n")
             sb.append("      \"description\": \"${escapeJson(e.description)}\",\n")
             sb.append("      \"transaction_type\": \"${e.transactionType}\",\n")
             sb.append("      \"total_amount\": ${e.primaryAmount.toLong()},\n")
@@ -538,11 +592,11 @@ object DocumentExporter {
         val filteredEntries = filterJournalEntries(state.journalEntries, startDate?.time, endDate?.time)
         val sb = StringBuilder()
         sb.append("=== LAPORAN RINGKASAN FINANSIAL KATEGORI (AMANAH LEDGER) ===\n")
-        sb.append("Tanggal Ekspor;${dateFormat.format(Date())}\n")
+        sb.append("Tanggal Ekspor;${formatDateLong(Date())}\n")
         val periodStr = when {
-            startDate != null && endDate != null -> "${dateFormat.format(startDate)} s/d ${dateFormat.format(endDate)}"
-            startDate != null -> "Sejak ${dateFormat.format(startDate)}"
-            endDate != null -> "Hingga ${dateFormat.format(endDate)}"
+            startDate != null && endDate != null -> "${formatDateLong(startDate)} s/d ${formatDateLong(endDate)}"
+            startDate != null -> "Sejak ${formatDateLong(startDate)}"
+            endDate != null -> "Hingga ${formatDateLong(endDate)}"
             else -> "Semua Waktu"
         }
         sb.append("Rentang Periode;$periodStr\n")
@@ -602,14 +656,18 @@ object DocumentExporter {
         sb.append("Indikator;Nominal (Rp);Status\n")
         sb.append("Arus Kas Bersih (Net Flow);${netCashFlow.toLong()};${if (netCashFlow >= 0) "SURPLUS (HEMAT)" else "DEFISIT"}\n\n")
 
-        // 4. Saldo Kas & Posisi Aset Saat Ini
-        sb.append("=== 4. POSISI SALDO KANTONG KAS SAAT INI ===\n")
-        sb.append("Nama Kantong;Tipe Akun;Saldo Saat Ini (Rp)\n")
+        // 4. Saldo Kas & Posisi Aset Saat Ini (Multi-Mata Uang)
+        val cfg = state.walletCurrencyConfig
+        val totalIdrLiquidity = state.wallets.sumOf { cfg.toIdrEquivalent(it.id, state.getWalletBalance(it.id)) }
+        sb.append("=== 4. POSISI SALDO KANTONG KAS SAAT INI (MULTI-MATA UANG) ===\n")
+        sb.append("Nama Kantong;Tipe Akun;Mata Uang;Saldo Asli;Kurs IDR;Ekuivalen IDR\n")
         for (w in state.wallets) {
             val bal = state.getWalletBalance(w.id)
-            sb.append("${w.name};${w.type.displayName};${bal.toLong()}\n")
+            val rate = cfg.getForWallet(w.id)
+            val idrEq = cfg.toIdrEquivalent(w.id, bal)
+            sb.append("${w.name.replace(";", ",")};${w.type.displayName};${rate.currencyCode};${bal.toLong()};${rate.rateToIdr.toLong()};${idrEq.toLong()}\n")
         }
-        sb.append("TOTAL SALDO KAS;;${state.totalWalletBalance.toLong()}\n\n")
+        sb.append("TOTAL LIKUIDITAS EKUIVALEN IDR;;;;;${totalIdrLiquidity.toLong()}\n\n")
 
         // 5. Status Zakat Maal & Nisab
         val nisab = state.nisabThreshold
@@ -619,7 +677,10 @@ object DocumentExporter {
         sb.append("Indikator Zakat;Nilai\n")
         sb.append("Total Harta Aset Terdata;Rp ${totalAssets.toLong()}\n")
         sb.append("Batas Nisab 85g Emas;Rp ${nisab.toLong()}\n")
-        sb.append("Status Nisab;${if (isNisab) "MENCAPAI NISAB (Wajib Zakat jika Haul)" else "BELUM MENCAPAI NISAB"}\n")
+        sb.append("Status Nisab;${if (isNisab) "MENCAPAI NISAB (Wajib Zakat jika Haul)" else "BELUM MENCAPAI NISAB"}\n\n")
+
+        // 6. Kewajiban Ibadah & Sosial
+        appendIbadahObligationsCsvSection(sb, state.infaqDistributions, state.selectedHijriOffset)
 
         return sb.toString()
     }
@@ -633,10 +694,9 @@ object DocumentExporter {
         endDate: Date?
     ): String {
         val filteredEntries = filterJournalEntries(state.journalEntries, startDate?.time, endDate?.time)
-        val isoFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val isoTimestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
-        val sDateStr = startDate?.let { "\"${isoFormat.format(it)}\"" } ?: "null"
-        val eDateStr = endDate?.let { "\"${isoFormat.format(it)}\"" } ?: "null"
+        val isoTimestamp = AmanahFormatters.formatIsoUtcTimestamp(Date())
+        val sDateStr = startDate?.let { "\"${AmanahFormatters.formatIsoDateKey(it)}\"" } ?: "null"
+        val eDateStr = endDate?.let { "\"${AmanahFormatters.formatIsoDateKey(it)}\"" } ?: "null"
 
         // 1. Income summary
         var totalIncomeKasab = 0.0

@@ -1,5 +1,6 @@
 package com.example.core.faraidh
 
+import androidx.compose.runtime.Immutable
 import kotlin.math.roundToInt
 
 enum class DeceasedGender(val title: String) {
@@ -7,6 +8,7 @@ enum class DeceasedGender(val title: String) {
     WANITA("Perempuan (Istri / Ibu)")
 }
 
+@Immutable
 data class HeirInput(
     val deceasedGender: DeceasedGender = DeceasedGender.PRIA,
     val hasSpouse: Boolean = true, // Istri jika pewaris pria, Suami jika pewaris wanita
@@ -22,6 +24,7 @@ data class HeirInput(
     val wasiatBequest: Double = 0.0
 )
 
+@Immutable
 data class FaraidhShare(
     val heirGroup: String,
     val heirCount: Int,
@@ -32,6 +35,7 @@ data class FaraidhShare(
     val dalilSyariah: String
 )
 
+@Immutable
 data class FaraidhResult(
     val grossEstate: Double,
     val funeralCost: Double,

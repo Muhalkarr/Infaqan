@@ -40,7 +40,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +54,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.defaultMinSize
+import com.example.core.infaq.HijriVaultMonthTracker
 import com.example.core.report.FinancialPdfGenerator
 import com.example.core.state.AmanahLedgerUiState
 import com.example.core.state.AmanahLedgerViewModel
@@ -62,11 +64,10 @@ import com.example.ui.theme.TacticalSubScreenHeader
 import com.example.ui.theme.isTactical
 import com.example.ui.theme.rememberAppCardShape
 import com.example.ui.theme.rememberAppShape
+import com.example.core.util.AmanahFormatters
 import java.io.File
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,10 +76,10 @@ fun ZakatReportScreen(
     onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = AmanahFormatters.numberFormat()
     val isTactical = state.themeMode.isTactical
     val cardShape = rememberAppCardShape(14)
 
@@ -181,7 +182,12 @@ fun ZakatReportScreen(
                     nf = nf,
                     onExportPdf = {
                         try {
-                            val file = FinancialPdfGenerator.generateZakatAndInfaqReportPdf(context, state)
+                            val defaultRange = state.pdfEditorialConfig.defaultDateRangePreset.toPdfDateRange(state.selectedHijriOffset)
+                            val file = FinancialPdfGenerator.generateZakatAndInfaqReportPdf(
+                                context = context,
+                                state = state,
+                                dateRange = defaultRange
+                            )
                             generatedPdfFile = file
                         } catch (e: Exception) {
                             Toast.makeText(context, "Gagal membuat PDF Zakat: ${e.message}", Toast.LENGTH_LONG).show()
@@ -230,6 +236,19 @@ fun ZakatReportScreen(
                 )
             }
 
+            // 3B. Laporan Zakat Komoditas, Perak Fisik & Riwayat Multi-Entri
+            item {
+                ZakatCommoditiesReportSection(
+                    state = state,
+                    nf = nf,
+                    onDisburseCommodity = { title, amt ->
+                        disburseTitlePreset = title
+                        disburseAmountPreset = amt
+                        showDisburseModal = true
+                    }
+                )
+            }
+
             // 4. Riwayat Penyaluran Zakat Tercatat
             item {
                 Text(
@@ -271,7 +290,6 @@ fun ZakatReportScreen(
                 }
             } else {
                 items(zakatDisbursements, key = { it.id }) { rec ->
-                    val sdf = remember { SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")) }
                     Surface(
                         shape = cardShape,
                         color = MaterialTheme.colorScheme.surface,
@@ -286,7 +304,7 @@ fun ZakatReportScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(rec.programName, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                 Text("${rec.recipientName} • ${rec.asnafCategory.displayName}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("${sdf.format(rec.distributionDate)} (${rec.hijriDateString})", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                                Text("${AmanahFormatters.formatDateShort(rec.distributionDate)} (${rec.hijriDateString})", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text("Rp ${nf.format(rec.amount.toLong())}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
@@ -355,7 +373,7 @@ fun ZakatReportScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Berkas: ${file.name}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Dokumen PDF mencakup neraca Zakat Maal, status Nisab & Haul, daftar tanggungan Zakat Fitrah, dan riwayat penyaluran 8 Asnaf.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Dokumen PDF mencakup neraca Zakat Maal, Zakat Fitrah, Profesi & Perniagaan, Ekstensi Komoditas & Perak Fisik (beserta riwayat multi-entri), penyaluran 8 Asnaf, serta rekapitulasi Isolasi Vault Infaq per bulan Hijriyah.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             confirmButton = {
@@ -364,7 +382,8 @@ fun ZakatReportScreen(
                         FinancialPdfGenerator.sharePdfReport(context, file)
                         generatedPdfFile = null
                     },
-                    shape = rememberAppShape(8)
+                    shape = rememberAppShape(8),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -378,14 +397,18 @@ fun ZakatReportScreen(
                             FinancialPdfGenerator.viewPdfReport(context, file)
                             generatedPdfFile = null
                         },
-                        shape = rememberAppShape(8)
+                        shape = rememberAppShape(8),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
                         Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Buka")
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    TextButton(onClick = { generatedPdfFile = null }) { Text("Tutup") }
+                    TextButton(
+                        onClick = { generatedPdfFile = null },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) { Text("Tutup") }
                 }
             }
         )
@@ -395,8 +418,7 @@ fun ZakatReportScreen(
 private fun buildZakatReportTextSummary(state: AmanahLedgerUiState, nf: NumberFormat): String {
     val zm = state.zakatMaal
     val zf = state.zakatFitrah
-    val sdf = SimpleDateFormat("dd MMM yyyy", Locale("id", "ID"))
-    val haulStartStr = if (zm.haulStartDateMillis > 0L) sdf.format(Date(zm.haulStartDateMillis)) else "Belum disetel"
+    val haulStartStr = if (zm.haulStartDateMillis > 0L) AmanahFormatters.formatDateShort(zm.haulStartDateMillis) else "Belum disetel"
     val deps = zf.dependents.filter { it.isIncluded }.joinToString(", ") { "${it.name} (${it.relation})" }
     return buildString {
         appendLine("=== LAPORAN ZAKAT AMANAH LEDGER ===")
@@ -413,9 +435,28 @@ private fun buildZakatReportTextSummary(state: AmanahLedgerUiState, nf: NumberFo
         appendLine("- Takaran & Harga: ${zf.riceAmountPerPersonKg} ${zf.measurementUnit} x Rp ${nf.format(zf.ricePricePerKg.toLong())} = Rp ${nf.format(zf.ratePerSoulRupiah.toLong())}/jiwa")
         appendLine("- Tanggungan (${zf.activeDependentsCount} Jiwa): ${deps.ifBlank { "-" }}")
         appendLine("- Total Zakat Fitrah: Rp ${nf.format(zf.totalFitrahRupiah.toLong())} (${zf.totalRiceKg} ${zf.measurementUnit})")
+        appendLine("3. KOMODITAS, PERAK FISIK & RIWAYAT MULTI-ENTRI")
+        val com = state.zakatCommodities
+        val silverVal = state.zakatMaalAutoSummary.physicalSilverValue
+        appendLine("- Perak Fisik: ${com.physicalSilverWeightGrams}g = Rp ${nf.format(silverVal.toLong())}")
+        appendLine("- Pertanian (Zira'ah): Rp ${nf.format(com.agriculture.zakatRupiah.toLong())}")
+        appendLine("- Peternakan (An'am): Rp ${nf.format(com.livestock.totalEstimatedZakatRupiah.toLong())}")
+        appendLine("- Tambang (Ma'din 2,5%): Rp ${nf.format(com.mining.zakatAmount(state.goldPricePerGram).toLong())}")
+        appendLine("- Mustaghallat (Sewa): Rp ${nf.format(com.mustaghallat.zakatAmount(state.goldPricePerGram).toLong())}")
+        appendLine("- Riwayat Multi-Entri: ${com.savedEntries.size} entri (Belum Lunas: Rp ${nf.format(com.savedHistoryUnpaidTotal().toLong())})")
         appendLine()
-        appendLine("3. TOTAL GABUNGAN & REALISASI")
-        appendLine("- Total Kewajiban Zakat: Rp ${nf.format(state.totalZakatReportPayable.toLong())}")
+        val buckets = HijriVaultMonthTracker.computeBuckets(state.journalEntries, state.infaqDistributions)
+        if (buckets.isNotEmpty()) {
+            appendLine("4. ISOLASI VAULT INFAQ PER BULAN HIJRIYAH")
+            buckets.take(6).forEach { b ->
+                val status = if (b.isSettled) "Lunas" else "Sisa Rp ${nf.format(b.remainingAmount.toLong())}"
+                appendLine("- ${b.shortLabel}: Alokasi Rp ${nf.format(b.allocatedAmount.toLong())} | Salur Rp ${nf.format(b.disbursedAmount.toLong())} | $status")
+            }
+            appendLine()
+        }
+        appendLine("5. TOTAL GABUNGAN & REALISASI")
+        appendLine("- Total Kewajiban Zakat (Maal + Fitrah): Rp ${nf.format(state.totalZakatReportPayable.toLong())}")
+        appendLine("- Zakat Komoditas Tersambung: Rp ${nf.format(state.zakatMaalAutoSummary.commoditiesMandatoryZakat.toLong())}")
         appendLine("- Sudah Disalurkan: Rp ${nf.format(state.totalZakatDisbursedRecorded.toLong())}")
     }
 }

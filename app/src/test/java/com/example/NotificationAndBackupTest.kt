@@ -50,6 +50,17 @@ import java.util.Locale
 class NotificationAndBackupTest {
 
     @Test
+    fun `default notification config has master switch disabled on fresh install`() {
+        val defaultConfig = AmanahNotificationConfig()
+        assertFalse(defaultConfig.isMasterEnabled)
+        assertEquals(0, defaultConfig.activeChannelCount())
+
+        assertFalse(AmanahNotificationConfig.fromJson(null).isMasterEnabled)
+        assertFalse(AmanahNotificationConfig.fromJson("").isMasterEnabled)
+        assertFalse(AmanahNotificationConfig.fromJson("{}").isMasterEnabled)
+    }
+
+    @Test
     fun `quiet hours handles midnight wrap and daytime spans accurately`() {
         val wrapConfig = AmanahNotificationConfig(
             quietHoursEnabled = true,
@@ -225,6 +236,7 @@ class NotificationAndBackupTest {
         )
 
         val hutangOnlyCfg = AmanahNotificationConfig(
+            isMasterEnabled = true,
             debt = DebtReminderConfig(
                 enabled = true,
                 scope = DebtNotificationScope.HUTANG_ONLY,
@@ -266,6 +278,7 @@ class NotificationAndBackupTest {
         val goldPrice = 1_000_000.0 // Nisab 85g = 85,000,000
         val shariahCfg = ShariahRulesConfig(goldNisabGram = 85.0, haulCalculationMethod = HaulCalculationMethod.HIJRIAH)
         val notifCfg = AmanahNotificationConfig(
+            isMasterEnabled = true,
             zakatHaul = ZakatHaulReminderConfig(
                 enabled = true,
                 approachingNisabEnabled = true,

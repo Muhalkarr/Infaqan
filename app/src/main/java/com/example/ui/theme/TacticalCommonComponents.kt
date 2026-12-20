@@ -1,10 +1,15 @@
 package com.example.ui.theme
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -54,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +83,7 @@ fun TacticalSubScreenHeader(
     trailingActions: @Composable RowScope.() -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "header_blink")
-    val alphaAnim by infiniteTransition.animateFloat(
+    val alphaAnimState = infiniteTransition.animateFloat(
         initialValue = 0.4f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
@@ -114,7 +120,8 @@ fun TacticalSubScreenHeader(
                 Box(
                     modifier = Modifier
                         .size(6.dp)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = alphaAnim), CutCornerShape(1.dp))
+                        .graphicsLayer { alpha = alphaAnimState.value }
+                        .background(MaterialTheme.colorScheme.primary, CutCornerShape(1.dp))
                 )
                 Text(
                     text = "SYS://NODE-04 // $subCode",
@@ -196,21 +203,25 @@ fun TacticalSubScreenHeader(
             )
         }
 
-        // Garis batas bawah dengan aksen neon berkedip
+        // Garis batas bawah dengan aksen neon berkedip (GPU-only alpha update)
+        val primaryColor = MaterialTheme.colorScheme.primary
+        val secondaryColor = MaterialTheme.colorScheme.secondary
+        val lineBrush = remember(primaryColor, secondaryColor) {
+            Brush.horizontalGradient(
+                colors = listOf(
+                    primaryColor.copy(alpha = 0.1f),
+                    primaryColor,
+                    secondaryColor.copy(alpha = 0.8f),
+                    primaryColor.copy(alpha = 0.1f)
+                )
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.5.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                            MaterialTheme.colorScheme.primary.copy(alpha = alphaAnim),
-                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f),
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                        )
-                    )
-                )
+                .graphicsLayer { alpha = alphaAnimState.value }
+                .background(lineBrush)
         )
     }
 }
@@ -399,7 +410,7 @@ fun TacticalCommsBottomBar(
     modifier: Modifier = Modifier
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "dock_anim")
-    val pulseGlow by infiniteTransition.animateFloat(
+    val pulseGlowState = infiniteTransition.animateFloat(
         initialValue = 0.4f,
         targetValue = 0.9f,
         animationSpec = infiniteRepeatable(
@@ -473,23 +484,30 @@ fun TacticalCommsBottomBar(
             )
 
             // 3. Tombol Utama Tengah (REC - Diamond Tactical Center Node)
+            val recShape = remember { CutCornerShape(12.dp) }
+            val primaryColor = MaterialTheme.colorScheme.primary
             Box(
                 modifier = Modifier
                     .size(52.dp)
-                    .clip(CutCornerShape(12.dp))
+                    .clip(recShape)
                     .background(
                         Brush.linearGradient(
                             listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+                                primaryColor,
+                                primaryColor.copy(alpha = 0.8f)
                             )
                         )
                     )
-                    .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = pulseGlow), CutCornerShape(12.dp))
                     .clickable { onAddTransaction() }
                     .testTag("nav_tactical_add_transaction"),
                 contentAlignment = Alignment.Center
             ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer { alpha = pulseGlowState.value }
+                        .border(1.5.dp, primaryColor, recShape)
+                )
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -536,6 +554,33 @@ private fun TacticalNavItem(
     onClick: () -> Unit,
     testTag: String
 ) {
+    val indicatorWidth by animateDpAsState(
+        targetValue = if (isSelected) 22.dp else 4.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "tactical_nav_indicator_width_$testTag"
+    )
+    val indicatorColor by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "tactical_nav_indicator_color_$testTag"
+    )
+    val contentTint by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "tactical_nav_content_tint_$testTag"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (isSelected) 1.12f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "tactical_nav_icon_scale_$testTag"
+    )
+
     Column(
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -546,23 +591,25 @@ private fun TacticalNavItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        // Micro LED Indicator di atas item
+        // Micro LED Indicator animatif di atas item
         Box(
             modifier = Modifier
-                .width(16.dp)
+                .width(indicatorWidth)
                 .height(2.5.dp)
-                .background(
-                    if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    CutCornerShape(1.dp)
-                )
+                .background(indicatorColor, CutCornerShape(1.dp))
         )
         Spacer(modifier = Modifier.height(5.dp))
 
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp)
+            tint = contentTint,
+            modifier = Modifier
+                .size(18.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                }
         )
         Spacer(modifier = Modifier.height(3.dp))
 
@@ -571,7 +618,7 @@ private fun TacticalNavItem(
             fontFamily = ShareTechMonoFontFamily,
             fontSize = 9.5.sp,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            color = contentTint
         )
     }
 }
@@ -587,7 +634,7 @@ fun TacticalDiagnosticOrb(
     modifier: Modifier = Modifier
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "orb_pulse")
-    val pulse by infiniteTransition.animateFloat(
+    val pulseState = infiniteTransition.animateFloat(
         initialValue = 0.5f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
@@ -597,34 +644,38 @@ fun TacticalDiagnosticOrb(
         label = "orb_glow"
     )
 
+    val orbShape = remember { CutCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 0.dp, bottomEnd = 0.dp) }
+    val primaryColor = MaterialTheme.colorScheme.primary
+
     Box(
         modifier = modifier
-            .clip(CutCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 0.dp, bottomEnd = 0.dp))
+            .clip(orbShape)
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.primary.copy(alpha = pulse),
-                CutCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 0.dp, bottomEnd = 0.dp)
-            )
             .clickable { onOpenDiagnostics() }
-            .padding(horizontal = 8.dp, vertical = 7.dp)
             .testTag("system_diagnostic_orb")
     ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer { alpha = pulseState.value }
+                .border(1.dp, primaryColor, orbShape)
+        )
         Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Box(
                 modifier = Modifier
                     .size(5.dp)
-                    .background(MaterialTheme.colorScheme.primary, CutCornerShape(1.dp))
+                    .background(primaryColor, CutCornerShape(1.dp))
             )
             Text(
                 text = "SYS//STATUS",
                 fontFamily = ChakraPetchFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.primary,
+                color = primaryColor,
                 letterSpacing = 0.5.sp
             )
         }

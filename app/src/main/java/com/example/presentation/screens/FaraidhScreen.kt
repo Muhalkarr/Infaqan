@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,8 +30,8 @@ import com.example.core.faraidh.HeirInput
 import com.example.core.state.AmanahLedgerViewModel
 import com.example.presentation.components.ExperimentalBadge
 import com.example.presentation.components.ExperimentalNoticeCard
+import com.example.core.util.AmanahFormatters
 import java.text.NumberFormat
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,10 +40,8 @@ fun FaraidhScreen(
     onBackClick: () -> Unit,
     onOpenDrawer: () -> Unit = {}
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val rupiahFormat = remember {
-        NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }
-    }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val rupiahFormat = AmanahFormatters.currencyFormat()
 
     var grossEstateText by remember { mutableStateOf(uiState.totalAssets.toLong().toString()) }
     var funeralCostText by remember { mutableStateOf("5000000") }

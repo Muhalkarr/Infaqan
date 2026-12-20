@@ -1,5 +1,8 @@
 package com.example.core.budget
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class BudgetAllocation(
     val id: String,
     val accountId: String,

@@ -1,5 +1,6 @@
 package com.example.core.feature
 
+import androidx.compose.runtime.Immutable
 import org.json.JSONObject
 
 enum class FeaturePresetMode(val title: String, val subtitle: String, val iconDescription: String) {
@@ -20,10 +21,12 @@ enum class FeaturePresetMode(val title: String, val subtitle: String, val iconDe
     )
 }
 
+@Immutable
 data class AppFeatureVisibilityConfig(
     // 1. Modul Keuangan Syariah & ZISWAF
     val isSyariahModuleEnabled: Boolean = true,
     val showZakatHub: Boolean = true,
+    val showZakatMaalAccount: Boolean = true,
     val showSedekahSubuh: Boolean = true,
     val showInfaqVault: Boolean = true,
     val showHaulNisab: Boolean = true,
@@ -56,13 +59,13 @@ data class AppFeatureVisibilityConfig(
 ) {
     val activeSyariahCount: Int
         get() = if (!isSyariahModuleEnabled) 0 else listOf(
-            showZakatHub, showSedekahSubuh, showInfaqVault, showHaulNisab,
+            showZakatHub, showZakatMaalAccount, showSedekahSubuh, showInfaqVault, showHaulNisab,
             showGoldNisabTracker, showBusinessZakat, showShariahAudit,
             showAutoInfaqRules, showQardhHasan, showAmilDirectory,
             showFaraidhCalculator, showIslamicGrounding, showShariahRulesCustomization
         ).count { it }
 
-    val totalSyariahCount: Int = 13
+    val totalSyariahCount: Int = 14
 
     val activePlanningCount: Int
         get() = if (!isPlanningModuleEnabled) 0 else listOf(
@@ -86,6 +89,7 @@ data class AppFeatureVisibilityConfig(
         val json = JSONObject()
         json.put("isSyariahModuleEnabled", isSyariahModuleEnabled)
         json.put("showZakatHub", showZakatHub)
+        json.put("showZakatMaalAccount", showZakatMaalAccount)
         json.put("showSedekahSubuh", showSedekahSubuh)
         json.put("showInfaqVault", showInfaqVault)
         json.put("showHaulNisab", showHaulNisab)
@@ -124,6 +128,7 @@ data class AppFeatureVisibilityConfig(
                 AppFeatureVisibilityConfig(
                     isSyariahModuleEnabled = json.optBoolean("isSyariahModuleEnabled", true),
                     showZakatHub = json.optBoolean("showZakatHub", true),
+                    showZakatMaalAccount = json.optBoolean("showZakatMaalAccount", true),
                     showSedekahSubuh = json.optBoolean("showSedekahSubuh", true),
                     showInfaqVault = json.optBoolean("showInfaqVault", true),
                     showHaulNisab = json.optBoolean("showHaulNisab", true),
@@ -163,6 +168,7 @@ data class AppFeatureVisibilityConfig(
                     // Syariah esensial saja
                     isSyariahModuleEnabled = true,
                     showZakatHub = true,
+                    showZakatMaalAccount = true,
                     showSedekahSubuh = true,
                     showInfaqVault = true,
                     showHaulNisab = false,
@@ -197,6 +203,7 @@ data class AppFeatureVisibilityConfig(
                     // Syariah bisnis & perniagaan
                     isSyariahModuleEnabled = true,
                     showZakatHub = true,
+                    showZakatMaalAccount = true,
                     showSedekahSubuh = true,
                     showInfaqVault = true,
                     showHaulNisab = true,

@@ -60,10 +60,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.example.core.rezeki.RezekiNonTunaiRecord
+import com.example.core.util.AmanahFormatters
 import com.example.core.wallet.WalletAccount
-import java.text.NumberFormat
-import java.util.Locale
 
 @Composable
 fun TunaikanInfaqSyukurDialog(
@@ -73,7 +73,7 @@ fun TunaikanInfaqSyukurDialog(
     onDismiss: () -> Unit,
     onConfirm: (walletId: String, amount: Double, note: String, isAllocateToVault: Boolean) -> Unit
 ) {
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
+    val nf = remember { AmanahFormatters.numberFormat() }
 
     var isAllocateToVault by remember { mutableStateOf(true) }
 
@@ -99,6 +99,7 @@ fun TunaikanInfaqSyukurDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnClickOutside = false),
         modifier = Modifier.testTag("dialog_tunaikan_infaq_syukur"),
         shape = if (isTactical) CutCornerShape(12.dp) else RoundedCornerShape(20.dp),
         title = {

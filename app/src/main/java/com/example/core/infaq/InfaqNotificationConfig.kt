@@ -1,6 +1,7 @@
 package com.example.core.infaq
 
-import java.text.NumberFormat
+import androidx.compose.runtime.Immutable
+import com.example.core.util.AmanahFormatters
 import java.util.Calendar
 import java.util.Locale
 
@@ -9,6 +10,7 @@ enum class InfaqReminderFrequency(val title: String, val subtitle: String) {
     WEEKLY("Mingguan", "Pengingat rutin sepekan sekali pada hari & jam pilihan")
 }
 
+@Immutable
 data class InfaqVaultReminderConfig(
     val isEnabled: Boolean = false,
     val frequency: InfaqReminderFrequency = InfaqReminderFrequency.WEEKLY,
@@ -38,8 +40,7 @@ data class InfaqVaultReminderConfig(
 
     fun recurringSummaryText(): String {
         if (!isAutoRecurringEnabled) return "Penyaluran otomatis berkala nonaktif"
-        val nf = NumberFormat.getIntegerInstance(Locale("id", "ID"))
-        return "Auto-Infaq Rp ${nf.format(recurringAmount.toLong())} ($recurringTargetAsnaf)"
+        return "Auto-Infaq ${AmanahFormatters.formatRupiah(recurringAmount)} ($recurringTargetAsnaf)"
     }
 
     companion object {

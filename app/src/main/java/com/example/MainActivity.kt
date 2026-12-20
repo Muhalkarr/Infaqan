@@ -7,6 +7,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,9 +20,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,35 +37,43 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -71,6 +85,7 @@ import com.example.ui.theme.isTactical
 import com.example.Screen
 import com.example.core.debug.AppDebugLogger
 import com.example.core.state.AmanahLedgerViewModel
+import com.example.core.util.AmanahFormatters
 import com.example.navigation.AmanahNavHost
 import com.example.navigation.AmanahRoutes
 import com.example.presentation.components.AppNavigationDrawerContent
@@ -104,16 +119,41 @@ class MainActivity : FragmentActivity() {
         }
 
         setContent {
-            val state by viewModel.uiState.collectAsState()
+            val initialShellConfig = remember {
+                val s = viewModel.uiState.value
+                RootAppShellConfig(
+                    themeMode = s.themeMode,
+                    isHighContrast = s.isHighContrast,
+                    uiScaleFactor = s.uiScaleFactor,
+                    hasCompletedOnboarding = s.hasCompletedOnboarding,
+                    isPinEnabled = s.securityConfig.isPinEnabled,
+                    isAppLocked = s.securityConfig.isAppLocked,
+                    isScreenshotProtected = s.securityConfig.isScreenshotProtected
+                )
+            }
+            val shellConfigFlow = remember(viewModel) {
+                viewModel.uiState.map { s ->
+                    RootAppShellConfig(
+                        themeMode = s.themeMode,
+                        isHighContrast = s.isHighContrast,
+                        uiScaleFactor = s.uiScaleFactor,
+                        hasCompletedOnboarding = s.hasCompletedOnboarding,
+                        isPinEnabled = s.securityConfig.isPinEnabled,
+                        isAppLocked = s.securityConfig.isAppLocked,
+                        isScreenshotProtected = s.securityConfig.isScreenshotProtected
+                    )
+                }.distinctUntilChanged()
+            }
+            val shellConfig by shellConfigFlow.collectAsStateWithLifecycle(initialValue = initialShellConfig)
             val systemInDarkTheme = isSystemInDarkTheme()
-            val effectiveDarkMode = when (state.themeMode) {
+            val effectiveDarkMode = when (shellConfig.themeMode) {
                 AppThemeMode.FOLLOW_SYSTEM -> systemInDarkTheme
                 AppThemeMode.TACTICAL_CYBER, AppThemeMode.ELEGANT_DARK, AppThemeMode.HIGH_CONTRAST_DARK -> true
                 AppThemeMode.TACTICAL_LIGHT, AppThemeMode.LIGHT_MODE, AppThemeMode.HIGH_CONTRAST_LIGHT -> false
             }
-            val effectiveHighContrast = when (state.themeMode) {
+            val effectiveHighContrast = when (shellConfig.themeMode) {
                 AppThemeMode.HIGH_CONTRAST_LIGHT, AppThemeMode.HIGH_CONTRAST_DARK -> true
-                else -> state.isHighContrast
+                else -> shellConfig.isHighContrast
             }
 
             androidx.compose.runtime.SideEffect {
@@ -132,8 +172,8 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            LaunchedEffect(state.securityConfig.isScreenshotProtected) {
-                if (state.securityConfig.isScreenshotProtected) {
+            LaunchedEffect(shellConfig.isScreenshotProtected) {
+                if (shellConfig.isScreenshotProtected) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -141,10 +181,10 @@ class MainActivity : FragmentActivity() {
             }
 
             AmanahLedgerTheme(
-                themeMode = state.themeMode,
+                themeMode = shellConfig.themeMode,
                 darkTheme = effectiveDarkMode,
                 highContrast = effectiveHighContrast,
-                uiScaleFactor = state.uiScaleFactor
+                uiScaleFactor = shellConfig.uiScaleFactor
             ) {
                 androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
                     AmanahMainApp(
@@ -154,7 +194,7 @@ class MainActivity : FragmentActivity() {
                     )
 
                     AnimatedVisibility(
-                        visible = !state.hasCompletedOnboarding,
+                        visible = !shellConfig.hasCompletedOnboarding,
                         enter = fadeIn(tween(350)),
                         exit = fadeOut(tween(300))
                     ) {
@@ -164,7 +204,7 @@ class MainActivity : FragmentActivity() {
                         )
                     }
 
-                    if (state.securityConfig.isPinEnabled && state.securityConfig.isAppLocked) {
+                    if (shellConfig.isPinEnabled && shellConfig.isAppLocked) {
                         AppLockScreen(viewModel = viewModel)
                     }
 
@@ -220,18 +260,36 @@ fun AmanahMainApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val currentScreen = remember(currentRoute) { Screen.fromRoute(currentRoute) }
-    val state by viewModel.uiState.collectAsState()
+    val initialNavShell = remember {
+        val s = viewModel.uiState.value
+        MainNavShellConfig(
+            isAppLocked = s.securityConfig.isAppLocked,
+            themeMode = s.themeMode
+        )
+    }
+    val navShellFlow = remember(viewModel) {
+        viewModel.uiState.map { s ->
+            MainNavShellConfig(
+                isAppLocked = s.securityConfig.isAppLocked,
+                themeMode = s.themeMode
+            )
+        }.distinctUntilChanged()
+    }
+    val navShell by navShellFlow.collectAsStateWithLifecycle(initialValue = initialNavShell)
 
     // Navigasi instan dari Shortcut, Notifikasi, atau App Widget (baik cold start maupun onNewIntent)
-    LaunchedEffect(initialDestination, state.securityConfig.isAppLocked) {
-        if (!initialDestination.isNullOrBlank() && !state.securityConfig.isAppLocked) {
+    LaunchedEffect(initialDestination, navShell.isAppLocked) {
+        if (!initialDestination.isNullOrBlank() && !navShell.isAppLocked) {
             val route = when (initialDestination) {
+                "DASHBOARD" -> AmanahRoutes.DASHBOARD
                 "ADD_TRANSACTION_EXPENSE" -> "${AmanahRoutes.ADD_TRANSACTION}?type=EXPENSE"
                 "ADD_TRANSACTION_INCOME" -> "${AmanahRoutes.ADD_TRANSACTION}?type=INFLOW"
                 "ADD_TRANSACTION" -> AmanahRoutes.ADD_TRANSACTION
                 "SEDEKAH_SUBUH" -> AmanahRoutes.SEDEKAH_SUBUH
                 "IBADAH_GOALS" -> AmanahRoutes.IBADAH_GOALS
+                "IBADAH_OBLIGATIONS" -> AmanahRoutes.IBADAH_OBLIGATIONS
                 "ZAKAT_HUB" -> AmanahRoutes.ZAKAT_HUB
+                "ZAKAT_MAAL_ACCOUNT" -> AmanahRoutes.ZAKAT_MAAL_ACCOUNT
                 "ZAKAT_REPORT" -> AmanahRoutes.ZAKAT_REPORT
                 "VAULT_HISTORY" -> AmanahRoutes.VAULT_HISTORY
                 "FARAIDH" -> AmanahRoutes.FARAIDH
@@ -261,6 +319,31 @@ fun AmanahMainApp(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
 
+    val navigateToMainTab: (String) -> Unit = { targetRoute ->
+        coroutineScope.launch { drawerState.close() }
+        if (targetRoute == AmanahRoutes.DASHBOARD) {
+            if (currentRoute == AmanahRoutes.DASHBOARD) {
+                viewModel.triggerDashboardScrollToTop()
+            } else {
+                navController.navigate(AmanahRoutes.DASHBOARD) {
+                    popUpTo(AmanahRoutes.DASHBOARD) {
+                        inclusive = false
+                    }
+                    launchSingleTop = true
+                }
+                viewModel.triggerDashboardScrollToTop()
+            }
+        } else if (currentRoute != targetRoute) {
+            navController.navigate(targetRoute) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
     val leftNavItems = listOf(
         BottomNavItem(
             route = AmanahRoutes.DASHBOARD,
@@ -271,7 +354,7 @@ fun AmanahMainApp(
         BottomNavItem(
             route = AmanahRoutes.LEDGER,
             title = "Buku Kas",
-            icon = Icons.Default.MenuBook,
+            icon = Icons.AutoMirrored.Filled.MenuBook,
             testTag = "nav_ledger"
         )
     )
@@ -306,34 +389,14 @@ fun AmanahMainApp(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
+            val drawerUiState by viewModel.uiState.collectAsStateWithLifecycle()
             AppNavigationDrawerContent(
                 currentScreen = currentScreen,
-                uiState = state,
+                uiState = drawerUiState,
                 onSelectScreen = { screen ->
                     val targetRoute = screen.toRoute()
                     AppDebugLogger.logUserAction("Navigasi Sidebar", "Membuka ${screen.name} ($targetRoute)")
-                    coroutineScope.launch { drawerState.close() }
-                    if (screen == Screen.DASHBOARD || targetRoute == AmanahRoutes.DASHBOARD) {
-                        if (currentRoute == AmanahRoutes.DASHBOARD) {
-                            viewModel.triggerDashboardScrollToTop()
-                        } else {
-                            navController.navigate(AmanahRoutes.DASHBOARD) {
-                                popUpTo(AmanahRoutes.DASHBOARD) {
-                                    inclusive = false
-                                }
-                                launchSingleTop = true
-                            }
-                            viewModel.triggerDashboardScrollToTop()
-                        }
-                    } else if (currentRoute != targetRoute) {
-                        navController.navigate(targetRoute) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    }
+                    navigateToMainTab(targetRoute)
                 },
                 onCloseDrawer = {
                     coroutineScope.launch { drawerState.close() }
@@ -364,36 +427,17 @@ fun AmanahMainApp(
             )
         }
     ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val windowClass = com.example.ui.theme.AmanahWindowSizeClass.fromWidthDp(maxWidth.value)
+        val useSideRail = showBottomBar && windowClass.shouldUseNavigationRail
         Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                if (showBottomBar) {
-                    if (state.themeMode.isTactical) {
+                if (showBottomBar && !useSideRail) {
+                    if (navShell.themeMode.isTactical) {
                         com.example.ui.theme.TacticalCommsBottomBar(
                             currentRoute = currentRoute,
-                            onNavigate = { route ->
-                                coroutineScope.launch { drawerState.close() }
-                                if (route == AmanahRoutes.DASHBOARD) {
-                                    if (currentRoute == AmanahRoutes.DASHBOARD) {
-                                        viewModel.triggerDashboardScrollToTop()
-                                    } else {
-                                        navController.navigate(AmanahRoutes.DASHBOARD) {
-                                            popUpTo(AmanahRoutes.DASHBOARD) {
-                                                inclusive = false
-                                            }
-                                            launchSingleTop = true
-                                        }
-                                        viewModel.triggerDashboardScrollToTop()
-                                    }
-                                } else if (currentRoute != route) {
-                                    navController.navigate(route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            },
+                            onNavigate = navigateToMainTab,
                             onAddTransaction = {
                                 coroutineScope.launch { drawerState.close() }
                                 viewModel.clearTransactionDraft()
@@ -410,37 +454,28 @@ fun AmanahMainApp(
                             // 1 & 2: Sisi Kiri (Beranda, Buku Kas)
                             leftNavItems.forEach { item ->
                                 val isSelected = currentRoute == item.route
+                                val iconScale by animateFloatAsState(
+                                    targetValue = if (isSelected) 1.12f else 1.0f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    ),
+                                    label = "m3_nav_scale_${item.testTag}"
+                                )
                                 NavigationBarItem(
                                     selected = isSelected,
                                     onClick = {
                                         AppDebugLogger.logUserAction("Bilah Bawah", "Memilih tab '${item.title}' (${item.route})")
-                                        coroutineScope.launch { drawerState.close() }
-                                        if (item.route == AmanahRoutes.DASHBOARD) {
-                                            if (currentRoute == AmanahRoutes.DASHBOARD) {
-                                                viewModel.triggerDashboardScrollToTop()
-                                            } else {
-                                                navController.navigate(AmanahRoutes.DASHBOARD) {
-                                                    popUpTo(AmanahRoutes.DASHBOARD) {
-                                                        inclusive = false
-                                                    }
-                                                    launchSingleTop = true
-                                                }
-                                                viewModel.triggerDashboardScrollToTop()
-                                            }
-                                        } else if (currentRoute != item.route) {
-                                            navController.navigate(item.route) {
-                                                popUpTo(navController.graph.findStartDestination().id) {
-                                                    saveState = true
-                                                }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        }
+                                        navigateToMainTab(item.route)
                                     },
                                     icon = {
                                         Icon(
                                             imageVector = item.icon,
-                                            contentDescription = item.title
+                                            contentDescription = item.title,
+                                            modifier = Modifier.graphicsLayer {
+                                                scaleX = iconScale
+                                                scaleY = iconScale
+                                            }
                                         )
                                     },
                                     label = {
@@ -512,25 +547,28 @@ fun AmanahMainApp(
                             // 4 & 5: Sisi Kanan (Kantong, Pengaturan)
                             rightNavItems.forEach { item ->
                                 val isSelected = currentRoute == item.route
+                                val iconScale by animateFloatAsState(
+                                    targetValue = if (isSelected) 1.12f else 1.0f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    ),
+                                    label = "m3_nav_scale_${item.testTag}"
+                                )
                                 NavigationBarItem(
                                     selected = isSelected,
                                     onClick = {
                                         AppDebugLogger.logUserAction("Bilah Bawah", "Memilih tab '${item.title}' (${item.route})")
-                                        coroutineScope.launch { drawerState.close() }
-                                        if (currentRoute != item.route) {
-                                            navController.navigate(item.route) {
-                                                popUpTo(navController.graph.findStartDestination().id) {
-                                                    saveState = true
-                                                }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        }
+                                        navigateToMainTab(item.route)
                                     },
                                     icon = {
                                         Icon(
                                             imageVector = item.icon,
-                                            contentDescription = item.title
+                                            contentDescription = item.title,
+                                            modifier = Modifier.graphicsLayer {
+                                                scaleX = iconScale
+                                                scaleY = iconScale
+                                            }
                                         )
                                     },
                                     label = {
@@ -555,22 +593,73 @@ fun AmanahMainApp(
                 }
             }
         ) { paddingValues ->
-            Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-                AmanahNavHost(
-                    navController = navController,
-                    viewModel = viewModel,
-                    onOpenDrawer = {
-                        AppDebugLogger.logUserAction("Navigasi", "Membuka drawer navigasi samping")
-                        coroutineScope.launch { drawerState.open() }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .consumeWindowInsets(paddingValues)
+            ) {
+                if (useSideRail) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        header = {
+                            FloatingActionButton(
+                                onClick = {
+                                    coroutineScope.launch { drawerState.close() }
+                                    viewModel.clearTransactionDraft()
+                                    navController.navigate("${AmanahRoutes.ADD_TRANSACTION}?type=EXPENSE") {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.testTag("rail_add_transaction_fab")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "Tambah Transaksi")
+                            }
+                        },
+                        modifier = Modifier.testTag("adaptive_navigation_rail")
+                    ) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        (leftNavItems + rightNavItems).forEach { item ->
+                            val isSelected = currentRoute == item.route
+                            NavigationRailItem(
+                                selected = isSelected,
+                                onClick = {
+                                    AppDebugLogger.logUserAction("Navigation Rail", "Memilih tab '${item.title}' (${item.route})")
+                                    navigateToMainTab(item.route)
+                                },
+                                icon = { Icon(imageVector = item.icon, contentDescription = item.title) },
+                                label = { Text(text = item.title, fontSize = 10.sp) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                ),
+                                modifier = Modifier.testTag("rail_${item.testTag}")
+                            )
+                        }
+                    }
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    AmanahNavHost(
+                        navController = navController,
+                        viewModel = viewModel,
+                        onOpenDrawer = {
+                            AppDebugLogger.logUserAction("Navigasi", "Membuka drawer navigasi samping")
+                            coroutineScope.launch { drawerState.open() }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
+        }
         }
 
         // DIALOG TELEMETRI DIAGNOSTIK SISTEM & GANTI TEMA CEPAT
         if (showSystemDiagnosticsDialog) {
-            val nf = remember { java.text.NumberFormat.getNumberInstance(java.util.Locale("id", "ID")) }
+            val diagState by viewModel.uiState.collectAsStateWithLifecycle()
+            val nf = remember { AmanahFormatters.numberFormat() }
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { showSystemDiagnosticsDialog = false },
                 title = {
@@ -598,7 +687,7 @@ fun AmanahMainApp(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "STATUS SISTEM: v4.2 // PROTOKOL AMANAH",
+                            text = "STATUS SISTEM: v${BuildConfig.VERSION_NAME} // PROTOKOL AMANAH",
                             fontFamily = com.example.ui.theme.ShareTechMonoFontFamily,
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurface
@@ -610,16 +699,16 @@ fun AmanahMainApp(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "AMBANG NISAB EMAS: Rp ${nf.format(state.nisabThreshold.toLong())} (85g Emas)",
+                            text = "AMBANG NISAB EMAS: Rp ${nf.format(diagState.nisabThreshold.toLong())} (85g Emas)",
                             fontFamily = com.example.ui.theme.ShareTechMonoFontFamily,
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.secondary
                         )
                         Text(
-                            text = "STATUS NISAB: ${if (state.isNisabReached) "[MENCAPAI NISAB // WAJIB ZAKAT]" else "[DI BAWAH NISAB]"}",
+                            text = "STATUS NISAB: ${if (diagState.isNisabReached) "[MENCAPAI NISAB // WAJIB ZAKAT]" else "[DI BAWAH NISAB]"}",
                             fontFamily = com.example.ui.theme.ShareTechMonoFontFamily,
                             fontSize = 10.sp,
-                            color = if (state.isNisabReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (diagState.isNisabReached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = "DATABASE LOKAL: TERENKRIPSI & AMAN (ROOM SQLITE CIPHER)",
@@ -652,7 +741,7 @@ fun AmanahMainApp(
                                 AppThemeMode.HIGH_CONTRAST_DARK to "Kontras Tinggi (Gelap)",
                                 AppThemeMode.FOLLOW_SYSTEM to "Ikuti Sistem Ponsel (Otomatis)"
                             ).forEach { (mode, name) ->
-                                val isSelected = state.themeMode == mode
+                                val isSelected = diagState.themeMode == mode
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -713,3 +802,20 @@ fun AmanahMainApp(
         }
     }
 }
+
+@Immutable
+private data class RootAppShellConfig(
+    val themeMode: AppThemeMode = AppThemeMode.FOLLOW_SYSTEM,
+    val isHighContrast: Boolean = false,
+    val uiScaleFactor: Float = 1.0f,
+    val hasCompletedOnboarding: Boolean = false,
+    val isPinEnabled: Boolean = false,
+    val isAppLocked: Boolean = false,
+    val isScreenshotProtected: Boolean = false
+)
+
+@Immutable
+private data class MainNavShellConfig(
+    val isAppLocked: Boolean = false,
+    val themeMode: AppThemeMode = AppThemeMode.FOLLOW_SYSTEM
+)

@@ -31,12 +31,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import com.example.core.grounding.FatwaHistoryStore
+import com.example.core.grounding.rememberStudyTtsController
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,7 +58,9 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -181,7 +189,7 @@ fun AddOrEditCustomRulingDialog(
                         readOnly = true,
                         label = { Text("Kategori Fiqih", fontSize = 12.sp) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryDropdownExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true).fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp)
                     )
                     ExposedDropdownMenu(
@@ -397,11 +405,87 @@ fun FatwaAiConsultationTab(
     onOpenApiKeyDialog: () -> Unit
 ) {
     val listState = rememberLazyListState()
+    val ttsController = rememberStudyTtsController()
+    var savedEntries by remember { mutableStateOf(FatwaHistoryStore.load(context)) }
+    var showHistoryDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.size - 1)
         }
+    }
+
+    if (showHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showHistoryDialog = false },
+            title = { Text("Riwayat Fatwa Tersimpan (${savedEntries.size})", fontWeight = FontWeight.Bold, fontSize = 15.sp) },
+            text = {
+                if (savedEntries.isEmpty()) {
+                    Text(
+                        "Belum ada jawaban fatwa yang disimpan. Ketuk ikon Simpan pada jawaban AI untuk membacanya kembali secara offline.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        savedEntries.forEach { entry ->
+                            Card(
+                                shape = RoundedCornerShape(10.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = entry.question,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = { ttsController.toggleSpeak("hist_${entry.id}", entry.answer) },
+                                            modifier = Modifier.testTag("tts_saved_fatwa_${entry.id}")
+                                        ) {
+                                            val active = ttsController.activeItemId == "hist_${entry.id}"
+                                            Icon(
+                                                imageVector = if (active) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                                                contentDescription = if (active) "Hentikan suara" else "Bacakan fatwa",
+                                                tint = if (active) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { savedEntries = FatwaHistoryStore.deleteEntry(context, entry.id) },
+                                            modifier = Modifier.testTag("delete_saved_fatwa_${entry.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Hapus riwayat fatwa",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(text = entry.answer, fontSize = 11.sp, lineHeight = 16.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showHistoryDialog = false }) { Text("Tutup") }
+            }
+        )
     }
 
     val quickQuestions = listOf(
@@ -448,11 +532,24 @@ fun FatwaAiConsultationTab(
                         Text("Grounding Fatwa DSN-MUI & Fiqih Muamalah", fontSize = 10.sp, color = MaterialTheme.colorScheme.secondary)
                     }
                 }
-                IconButton(
-                    onClick = onOpenApiKeyDialog,
-                    modifier = Modifier.size(32.dp).testTag("open_gemini_key_dialog_button")
-                ) {
-                    Icon(Icons.Default.Key, contentDescription = "Konfigurasi Kunci API", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { showHistoryDialog = true },
+                        modifier = Modifier.testTag("open_saved_fatwa_history_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = "Riwayat Fatwa Tersimpan",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenApiKeyDialog,
+                        modifier = Modifier.testTag("open_gemini_key_dialog_button")
+                    ) {
+                        Icon(Icons.Default.Key, contentDescription = "Konfigurasi Kunci API", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -525,11 +622,56 @@ fun FatwaAiConsultationTab(
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                                    Text("Amanah Syariah Advisor", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                                        Text("Amanah Syariah Advisor", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        val active = ttsController.activeItemId == msg.id
+                                        IconButton(
+                                            onClick = { ttsController.toggleSpeak(msg.id, msg.text) },
+                                            modifier = Modifier.testTag("fatwa_msg_tts_${msg.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (active) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                                                contentDescription = if (active) "Hentikan suara" else "Bacakan jawaban",
+                                                tint = if (active) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                val msgIdx = messages.indexOfFirst { it.id == msg.id }
+                                                val question = if (msgIdx > 0 && messages[msgIdx - 1].sender == "USER") {
+                                                    messages[msgIdx - 1].text
+                                                } else {
+                                                    "Konsultasi Fatwa Syariah"
+                                                }
+                                                savedEntries = FatwaHistoryStore.saveEntry(
+                                                    context = context,
+                                                    question = question,
+                                                    answer = msg.text,
+                                                    references = msg.groundedReferences
+                                                )
+                                                Toast.makeText(context, "Jawaban fatwa disimpan offline.", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.testTag("fatwa_msg_save_${msg.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.BookmarkAdd,
+                                                contentDescription = "Simpan ke riwayat fatwa",
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                                 Text(
@@ -615,7 +757,7 @@ fun FatwaAiConsultationTab(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier.testTag("send_fatwa_query_button")
             ) {
-                Icon(Icons.Default.Send, contentDescription = "Kirim", modifier = Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Kirim", modifier = Modifier.size(16.dp))
             }
         }
     }

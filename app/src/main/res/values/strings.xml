@@ -11,6 +11,9 @@
     <string name="widget_sedekah_subuh_desc">Tombol cepat pencatatan sedekah subuh harian</string>
     <string name="widget_ibadah_goal_desc">Ringkasan kemajuan tabungan ibadah dan qurban</string>
     <string name="widget_cash_summary_desc">Ringkasan total saldo kas dan aset likuid syariah</string>
+    <string name="widget_vault_zakat_desc">Pemantau saldo Virtual Infaq Vault, progres Nisab, dan estimasi Zakat Maal</string>
+    <string name="widget_haul_countdown_desc">Hitung mundur jatuh tempo Haul Zakat Maal, tanggal Hijriyah, dan progres Nisab</string>
+    <string name="widget_family_budget_desc">Ringkasan anggaran bulanan Kas Keluarga dan antrean persetujuan pengeluaran</string>
     <string name="shortcut_record_expense_short">Catat Beban</string>
     <string name="shortcut_record_expense_long">Catat Beban / Pengeluaran</string>
     <string name="shortcut_record_income_short">Catat Kasab</string>

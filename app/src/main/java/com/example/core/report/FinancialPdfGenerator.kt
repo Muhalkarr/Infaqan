@@ -15,11 +15,10 @@ import com.example.core.accounting.JournalEntry
 import com.example.core.qardh.QardhRecord
 import com.example.core.qardh.QardhType
 import com.example.core.qardh.QardhStatus
+import com.example.core.util.AmanahFormatters
 import com.example.core.wallet.WalletAccount
 import java.io.File
 import java.io.FileOutputStream
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -79,11 +78,7 @@ object FinancialPdfGenerator {
         return if (resultLines.isEmpty()) listOf(text) else resultLines
     }
 
-    fun formatRp(amount: Double): String {
-        val formatter = NumberFormat.getNumberInstance(Locale("id", "ID"))
-        formatter.maximumFractionDigits = 0
-        return formatter.format(amount)
-    }
+    fun formatRp(amount: Double): String = AmanahFormatters.formatInteger(amount)
 
     /**
      * Pengelola halaman PDF interaktif (PdfPageSession) untuk mendukung multi-halaman dinamis.
@@ -211,10 +206,10 @@ object FinancialPdfGenerator {
             set(Calendar.MONTH, targetMonth)
             set(Calendar.YEAR, targetYear)
         }
-        val monthName = SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(cal.time)
+        val monthName = AmanahFormatters.formatMonthYear(cal.time)
         val periodSubLabel = if (dateRange.isCustomEnabled) dateRange.formatPrimaryPeriodLabel() else monthName
         val hijriDate = HijriCalendarEngine.fromGregorian(cal.time, manualOffsetDays = state.selectedHijriOffset)
-        val printDateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("id", "ID")).format(Date())
+        val printDateStr = AmanahFormatters.formatDateSlashTime(Date())
 
         // 1. HEADER BANNER HALAMAN PERTAMA
         paint.color = emeraldDark
@@ -228,7 +223,7 @@ object FinancialPdfGenerator {
         paint.color = Color.WHITE
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         paint.textSize = 15f
-        val defaultBrand = if (useTacticalText) "PROTOKOL TAKTIS // AMANAH v4.2" else docTitle.uppercase(Locale("id", "ID"))
+        val defaultBrand = if (useTacticalText) "PROTOKOL TAKTIS // AMANAH v${com.example.BuildConfig.VERSION_NAME}" else docTitle.uppercase(Locale.forLanguageTag("id-ID"))
         val brandTitle = editorialConfig.headerBrandTitle.trim().ifBlank { defaultBrand }
         canvas.drawText(brandTitle.take(44), 46f, session.y + 26f, paint)
 
@@ -268,9 +263,9 @@ object FinancialPdfGenerator {
             val cardSpacing = 8.6f
 
             drawSummaryCard(session.canvas, paint, 32f, session.y, cardWidth, cardHeight, bgCard, "TOTAL ASET BERSIH", "Rp ${formatRp(state.totalAssets)}", emeraldDark)
-            drawSummaryCard(session.canvas, paint, 32f + (cardWidth + cardSpacing), session.y, cardWidth, cardHeight, bgCard, editorialConfig.resolveExpenseLabel().uppercase(Locale("id", "ID")).take(20), "Rp ${formatRp(scoped.totalConsumptionExpense)}", coralRed)
+            drawSummaryCard(session.canvas, paint, 32f + (cardWidth + cardSpacing), session.y, cardWidth, cardHeight, bgCard, editorialConfig.resolveExpenseLabel().uppercase(Locale.forLanguageTag("id-ID")).take(20), "Rp ${formatRp(scoped.totalConsumptionExpense)}", coralRed)
             drawSummaryCard(session.canvas, paint, 32f + (cardWidth + cardSpacing) * 2, session.y, cardWidth, cardHeight, bgCard, "SALDO DANA INFAQ", "Rp ${formatRp(state.virtualInfaqVaultBalance)}", emeraldPrimary)
-            val sliScore = String.format(Locale("id", "ID"), "%.1f%%", scoped.spiritualLiquidityIndex)
+            val sliScore = String.format(Locale.forLanguageTag("id-ID"), "%.1f%%", scoped.spiritualLiquidityIndex)
             drawSummaryCard(session.canvas, paint, 32f + (cardWidth + cardSpacing) * 3, session.y, cardWidth, cardHeight, bgCard, "RASIO INFAQ (SLI)", sliScore, goldAccent)
 
             session.y += 66f
@@ -348,7 +343,7 @@ object FinancialPdfGenerator {
                 val remText = if (isOver) "-Rp ${formatRp(-remaining)}" else "Rp ${formatRp(remaining)}"
                 session.canvas.drawText(remText, 415f, session.y + 12f, session.paint)
 
-                val statusText = if (isOver) "OVER (${String.format(Locale("id", "ID"), "%.0f", ratio)}%)" else "${String.format(Locale("id", "ID"), "%.0f", ratio)}% (Aman)"
+                val statusText = if (isOver) "OVER (${String.format(Locale.forLanguageTag("id-ID"), "%.0f", ratio)}%)" else "${String.format(Locale.forLanguageTag("id-ID"), "%.0f", ratio)}% (Aman)"
                 session.canvas.drawText(statusText, 495f, session.y + 12f, session.paint)
 
                 session.y += rowHeight
@@ -400,7 +395,10 @@ object FinancialPdfGenerator {
             paint.color = emeraldDark
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = 11f
-            session.canvas.drawText("${secNo++}. Rekapitulasi Infaq, Pembersihan Dana & Penyaluran", 32f, session.y, paint)
+            session.canvas.drawText(
+                editorialConfig.resolveSectionTitle(PdfSectionKey.ASNAF_DISTRIBUTION, isTactical, "${secNo++}."),
+                32f, session.y, paint
+            )
             session.y += 14f
 
             paint.color = bgLight
@@ -441,6 +439,33 @@ object FinancialPdfGenerator {
                 textMuted = textMuted,
                 bgLight = bgLight,
                 editorialConfig = editorialConfig
+            )
+        }
+
+        if (editorialConfig.includeIbadahObligationsSummary) {
+            PdfSectionWriters.drawIbadahObligationsSummarySection(
+                session = session,
+                state = state,
+                sectionTitle = "${secNo++}. Ringkasan Kewajiban Ibadah (Fidyah, Kafarat, Wakaf, Qurban)",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                goldAccent = goldAccent,
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgLight
+            )
+        }
+
+        if (editorialConfig.includeMultiCurrencySummary) {
+            PdfSectionWriters.drawMultiCurrencyWalletsSection(
+                session = session,
+                state = state,
+                sectionTitle = "${secNo++}. Ringkasan Dompet Valas & Ekuivalen IDR",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgLight
             )
         }
 
@@ -498,7 +523,7 @@ object FinancialPdfGenerator {
 
         val cal = Calendar.getInstance()
         val hijriDate = HijriCalendarEngine.fromGregorian(cal.time, manualOffsetDays = state.selectedHijriOffset)
-        val printDateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("id", "ID")).format(Date())
+        val printDateStr = AmanahFormatters.formatDateSlashTime(Date())
 
         // 1. HEADER BANNER
         paint.color = emeraldDark
@@ -509,7 +534,7 @@ object FinancialPdfGenerator {
         paint.color = Color.WHITE
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         paint.textSize = 15f
-        val defaultBrand = if (useTacticalText) "REKAPITULASI TAKTIS ZAKAT & INFAQ [OP//ZKT]" else docTitle.uppercase(Locale("id", "ID"))
+        val defaultBrand = if (useTacticalText) "REKAPITULASI TAKTIS ZAKAT & INFAQ [OP//ZKT]" else docTitle.uppercase(Locale.forLanguageTag("id-ID"))
         val brandTitle = editorialConfig.headerBrandTitle.trim().ifBlank { defaultBrand }
         canvas.drawText(brandTitle.take(46), 46f, session.y + 26f, paint)
 
@@ -534,34 +559,39 @@ object FinancialPdfGenerator {
 
         session.y += 88f
 
-        // 2. EXECUTIVE METRIC CARDS
-        val cardWidth = 126f
-        val cardHeight = 52f
-        val cardSpacing = 8.6f
-
-        val zakatPayable = state.zakatObligationLunar
-        val nisabStatusText = if (state.isNisabReached) "MENCAPAI NISAB" else "BELUM NISAB"
-        val nisabColor = if (state.isNisabReached) goldAccent else textMuted
         val syubhatBalance = state.getAccountBalance("acc_syubhat")
+        val zakatPayable = state.zakatObligationLunar
 
-        drawSummaryCard(session.canvas, paint, 32f, session.y, cardWidth, cardHeight, bgCard, "TOTAL HARTA ZAKAT", "Rp ${formatRp(state.totalAssets)}", emeraldDark)
-        drawSummaryCard(session.canvas, paint, 32f + (cardWidth + cardSpacing), session.y, cardWidth, cardHeight, bgCard, "STATUS NISAB (85G)", nisabStatusText, nisabColor)
-        drawSummaryCard(session.canvas, paint, 32f + (cardWidth + cardSpacing) * 2, session.y, cardWidth, cardHeight, bgCard, "ESTIMASI ZAKAT MAAL", "Rp ${formatRp(zakatPayable)}", emeraldPrimary)
-        drawSummaryCard(session.canvas, paint, 32f + (cardWidth + cardSpacing) * 3, session.y, cardWidth, cardHeight, bgCard, "TOTAL INFAQ DISALURKAN", "Rp ${formatRp(scoped.totalDisbursedInfaq)}", emeraldDark)
+        // 2. EXECUTIVE METRIC CARDS
+        if (editorialConfig.includeExecutiveKpis) {
+            val cardWidth = 126f
+            val cardHeight = 52f
+            val cardSpacing = 8.6f
 
-        session.y += 66f
+            val nisabStatusText = if (state.isNisabReached) "MENCAPAI NISAB" else "BELUM NISAB"
+            val nisabColor = if (state.isNisabReached) goldAccent else textMuted
 
-        // 3. SECTION 1: RINCIAN HISAB ZAKAT MAAL (QS. AT-TAUBAH: 103)
-        session.ensureSpace(160f)
-        paint.color = emeraldDark
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        paint.textSize = 11f
-        session.canvas.drawText("1. Rincian Hisab Zakat Maal & Pelacakan Haul Syariah", 32f, session.y, paint)
-        session.y += 14f
+            drawSummaryCard(session.canvas, paint, 32f, session.y, cardWidth, cardHeight, bgCard, "TOTAL HARTA ZAKAT", "Rp ${formatRp(state.totalAssets)}", emeraldDark)
+            drawSummaryCard(session.canvas, paint, 32f + (cardWidth + cardSpacing), session.y, cardWidth, cardHeight, bgCard, "STATUS NISAB (85G)", nisabStatusText, nisabColor)
+            drawSummaryCard(session.canvas, paint, 32f + (cardWidth + cardSpacing) * 2, session.y, cardWidth, cardHeight, bgCard, "ESTIMASI ZAKAT MAAL", "Rp ${formatRp(zakatPayable)}", emeraldPrimary)
+            drawSummaryCard(session.canvas, paint, 32f + (cardWidth + cardSpacing) * 3, session.y, cardWidth, cardHeight, bgCard, "TOTAL INFAQ DISALURKAN", "Rp ${formatRp(scoped.totalDisbursedInfaq)}", emeraldDark)
+
+            session.y += 66f
+        }
+
+        var secNo = 1
+
+        // 3. SECTION 1 & 2: RINCIAN HISAB ZAKAT MAAL, FITRAH & TATHHIR NON-HALAL
+        if (editorialConfig.isSectionIncluded(PdfSectionKey.ZAKAT_MAAL_FITRAH)) {
+            session.ensureSpace(160f)
+            paint.color = emeraldDark
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textSize = 11f
+            session.canvas.drawText("${secNo++}. Rincian Hisab Zakat Maal & Pelacakan Haul Syariah", 32f, session.y, paint)
+            session.y += 14f
 
         val zm = state.zakatMaal
-        val sdfDateOnly = SimpleDateFormat("dd MMM yyyy", Locale("id", "ID"))
-        val haulStartStr = if (zm.haulStartDateMillis > 0L) sdfDateOnly.format(Date(zm.haulStartDateMillis)) else "Belum ditetapkan (Manual)"
+        val haulStartStr = if (zm.haulStartDateMillis > 0L) AmanahFormatters.formatDateShort(Date(zm.haulStartDateMillis)) else "Belum ditetapkan (Manual)"
         val haulProgressStr = "${zm.elapsedHaulDays()}/${zm.haulTargetDays} hari (${if (zm.isHaulFulfilled) "Haul Genap" else "Sisa ${zm.remainingHaulDays()} hari"})"
         val effectiveMaalPayable = if (zm.zakatAmount > 0) zm.zakatAmount else zakatPayable
 
@@ -617,7 +647,7 @@ object FinancialPdfGenerator {
         paint.color = emeraldDark
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         paint.textSize = 11f
-        session.canvas.drawText("2. Zakat Fitrah (Tanggungan & Bahan Pokok) & Tathhir Non-Halal", 32f, session.y, paint)
+        session.canvas.drawText("${secNo++}. Zakat Fitrah (Tanggungan & Bahan Pokok) & Tathhir Non-Halal", 32f, session.y, paint)
         session.y += 14f
 
         val zf = state.zakatFitrah
@@ -660,17 +690,30 @@ object FinancialPdfGenerator {
         )
 
         session.y += fitrahBoxHeight + 16f
+        }
 
         // 5. SECTION 3: ZAKAT PROFESI & ZAKAT PERNIAGAAN
         if (editorialConfig.isSectionIncluded(PdfSectionKey.ZAKAT_PROFESI_PERNIAGAAN)) {
             PdfSectionWriters.drawZakatProfesiAndPerniagaanSection(
                 session = session,
                 state = state,
-                sectionTitle = editorialConfig.resolveSectionTitle(PdfSectionKey.ZAKAT_PROFESI_PERNIAGAAN, isTactical, "3."),
+                sectionTitle = editorialConfig.resolveSectionTitle(PdfSectionKey.ZAKAT_PROFESI_PERNIAGAAN, isTactical, "${secNo++}."),
                 emeraldDark = emeraldDark,
                 emeraldPrimary = emeraldPrimary,
                 goldAccent = goldAccent,
                 coralRed = coralRed,
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgLight
+            )
+
+            PdfSectionWriters.drawZakatCommoditiesSection(
+                session = session,
+                state = state,
+                sectionTitle = "${secNo++}. Ekstensi Zakat Komoditas, Perak Fisik & Riwayat Multi-Entri",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                goldAccent = goldAccent,
                 textDark = textDark,
                 textMuted = textMuted,
                 bgLight = bgLight
@@ -682,7 +725,7 @@ object FinancialPdfGenerator {
             PdfSectionWriters.drawSedekahSubuhSection(
                 session = session,
                 state = state,
-                sectionTitle = editorialConfig.resolveSectionTitle(PdfSectionKey.SEDEKAH_SUBUH, isTactical, "4."),
+                sectionTitle = editorialConfig.resolveSectionTitle(PdfSectionKey.SEDEKAH_SUBUH, isTactical, "${secNo++}."),
                 emeraldDark = emeraldDark,
                 emeraldPrimary = emeraldPrimary,
                 goldAccent = goldAccent,
@@ -694,12 +737,13 @@ object FinancialPdfGenerator {
         }
 
         // 7. SECTION 5: RIWAYAT DISTRIBUSI INFAQ & TATHHIR KE 8 ASNAF
-        session.ensureSpace(40f)
-        paint.color = emeraldDark
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        paint.textSize = 11f
-        session.canvas.drawText(editorialConfig.resolveSectionTitle(PdfSectionKey.ASNAF_DISTRIBUTION, isTactical, "5."), 32f, session.y, paint)
-        session.y += 14f
+        if (editorialConfig.isSectionIncluded(PdfSectionKey.ASNAF_DISTRIBUTION)) {
+            session.ensureSpace(40f)
+            paint.color = emeraldDark
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textSize = 11f
+            session.canvas.drawText(editorialConfig.resolveSectionTitle(PdfSectionKey.ASNAF_DISTRIBUTION, isTactical, "${secNo++}."), 32f, session.y, paint)
+            session.y += 14f
 
         fun drawInfaqTableHeader(c: Canvas, topY: Float): Float {
             paint.color = emeraldPrimary
@@ -724,7 +768,6 @@ object FinancialPdfGenerator {
             session.canvas.drawText("Belum ada catatan penyaluran infaq/tathhir pada periode ini.", 40f, session.y + 12f, paint)
             session.y += 24f
         } else {
-            val sdf = SimpleDateFormat("dd/MM/yy", Locale("id", "ID"))
             for ((idx, dist) in scoped.filteredDistributions.withIndex()) {
                 paint.textSize = 7.5f
                 paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
@@ -740,7 +783,7 @@ object FinancialPdfGenerator {
                 session.canvas.drawRect(RectF(32f, session.y, 563f, session.y + rowHeight), session.paint)
 
                 session.paint.color = textDark
-                session.canvas.drawText(sdf.format(dist.distributionDate), 40f, session.y + 11f, session.paint)
+                session.canvas.drawText(AmanahFormatters.formatDateCompactSlash(dist.distributionDate), 40f, session.y + 11f, session.paint)
 
                 for (i in nameLines.indices) {
                     session.canvas.drawText(nameLines[i], 115f, session.y + 11f + (i * 11f), session.paint)
@@ -759,6 +802,22 @@ object FinancialPdfGenerator {
                 session.y += rowHeight
             }
             session.y += 10f
+            }
+
+            if (editorialConfig.includeHijriVaultBreakdown) {
+                PdfSectionWriters.drawHijriVaultMonthlyBreakdownSection(
+                    session = session,
+                    state = state,
+                    sectionTitle = "${secNo++}. Rekapitulasi Isolasi Vault Infaq per Bulan Hijriyah",
+                    emeraldDark = emeraldDark,
+                    emeraldPrimary = emeraldPrimary,
+                    goldAccent = goldAccent,
+                    coralRed = coralRed,
+                    textDark = textDark,
+                    textMuted = textMuted,
+                    bgLight = bgLight
+                )
+            }
         }
 
         // 8. SECTION 6: PROGRAM PERENCANAAN IBADAH & ZISWAF AKTIF
@@ -767,7 +826,7 @@ object FinancialPdfGenerator {
             paint.color = emeraldDark
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = 11f
-            session.canvas.drawText(editorialConfig.resolveSectionTitle(PdfSectionKey.IBADAH_GOALS, isTactical, "6."), 32f, session.y, paint)
+            session.canvas.drawText(editorialConfig.resolveSectionTitle(PdfSectionKey.IBADAH_GOALS, isTactical, "${secNo++}."), 32f, session.y, paint)
             session.y += 14f
 
             fun drawGoalsTableHeader(c: Canvas, topY: Float): Float {
@@ -824,6 +883,33 @@ object FinancialPdfGenerator {
             }
         }
 
+        if (editorialConfig.includeIbadahObligationsSummary) {
+            PdfSectionWriters.drawIbadahObligationsSummarySection(
+                session = session,
+                state = state,
+                sectionTitle = "${secNo++}. Ringkasan Kewajiban Ibadah (Fidyah, Kafarat, Wakaf, Qurban)",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                goldAccent = goldAccent,
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgLight
+            )
+        }
+
+        if (editorialConfig.includeMultiCurrencySummary) {
+            PdfSectionWriters.drawMultiCurrencyWalletsSection(
+                session = session,
+                state = state,
+                sectionTitle = "${secNo++}. Ringkasan Dompet Valas & Ekuivalen IDR",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgLight
+            )
+        }
+
         PdfSectionWriters.drawClosingNoteSection(session, editorialConfig, emeraldDark, textDark, bgLight)
 
         session.finish()
@@ -876,8 +962,8 @@ object FinancialPdfGenerator {
             set(Calendar.YEAR, targetYear)
         }
         val hijriDate = HijriCalendarEngine.fromGregorian(cal.time, manualOffsetDays = state.selectedHijriOffset)
-        val monthStr = SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(cal.time)
-        val printDateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("id", "ID")).format(Date())
+        val monthStr = AmanahFormatters.formatMonthYear(cal.time)
+        val printDateStr = AmanahFormatters.formatDateSlashTime(Date())
 
         // 1. HEADER BANNER
         paint.color = emeraldDark
@@ -888,7 +974,7 @@ object FinancialPdfGenerator {
         paint.color = Color.WHITE
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         paint.textSize = 15f
-        val defaultBrand = if (useTacticalText) "AUDIT BUKU BESAR JURNAL [OP//LEDGER]" else docTitle.uppercase(Locale("id", "ID"))
+        val defaultBrand = if (useTacticalText) "AUDIT BUKU BESAR JURNAL [OP//LEDGER]" else docTitle.uppercase(Locale.forLanguageTag("id-ID"))
         val brandTitle = editorialConfig.headerBrandTitle.trim().ifBlank { defaultBrand }
         canvas.drawText(brandTitle.take(46), 46f, session.y + 26f, paint)
 
@@ -932,81 +1018,126 @@ object FinancialPdfGenerator {
 
         var secNo = 1
         // 3. SECTION 1: DAFTAR REKENING KAS & KANTONG AMANAH
-        session.ensureSpace(40f)
-        paint.color = emeraldDark
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        paint.textSize = 11f
-        session.canvas.drawText(
-            editorialConfig.resolveSectionTitle(PdfSectionKey.WALLETS, isTactical, "${secNo++}."),
-            32f, session.y, paint
-        )
-        session.y += 14f
-
-        fun drawWalletsTableHeader(c: Canvas, topY: Float): Float {
-            paint.color = emeraldPrimary
-            c.drawRoundRect(RectF(32f, topY, 563f, topY + 18f), 4f, 4f, paint)
-            paint.color = Color.WHITE
-            paint.textSize = 8f
+        if (editorialConfig.isSectionIncluded(PdfSectionKey.WALLETS)) {
+            session.ensureSpace(40f)
+            paint.color = emeraldDark
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            c.drawText("Nama Kantong / Rekening", 40f, topY + 12f, paint)
-            c.drawText("Tipe Akun", 215f, topY + 12f, paint)
-            c.drawText("No. Rekening / Keterangan", 330f, topY + 12f, paint)
-            c.drawText("Saldo Kas (Rp)", 470f, topY + 12f, paint)
-            return topY + 22f
-        }
+            paint.textSize = 11f
+            session.canvas.drawText(
+                editorialConfig.resolveSectionTitle(PdfSectionKey.WALLETS, isTactical, "${secNo++}."),
+                32f, session.y, paint
+            )
+            session.y += 14f
 
-        session.y = drawWalletsTableHeader(session.canvas, session.y)
-
-        for ((idx, w) in state.wallets.withIndex()) {
-            val bal = state.getWalletBalance(w.id)
-            paint.textSize = 8f
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-
-            val nameLines = wrapText(w.name, paint, 165f)
-            val accLines = wrapText(w.accountNumber.ifBlank { "-" }, paint, 130f)
-            val maxLines = maxOf(nameLines.size, accLines.size)
-            val rowHeight = 16f + (maxLines - 1) * 11f + 5f
-
-            session.ensureSpace(rowHeight) { c, topY -> drawWalletsTableHeader(c, topY) }
-
-            session.paint.color = if (idx % 2 == 0) bgLight else Color.WHITE
-            session.canvas.drawRect(RectF(32f, session.y, 563f, session.y + rowHeight), session.paint)
-
-            session.paint.color = textDark
-            for (i in nameLines.indices) {
-                session.canvas.drawText(nameLines[i], 40f, session.y + 11f + (i * 11f), session.paint)
+            fun drawWalletsTableHeader(c: Canvas, topY: Float): Float {
+                paint.color = emeraldPrimary
+                c.drawRoundRect(RectF(32f, topY, 563f, topY + 18f), 4f, 4f, paint)
+                paint.color = Color.WHITE
+                paint.textSize = 8f
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                c.drawText("Nama Kantong / Rekening", 40f, topY + 12f, paint)
+                c.drawText("Tipe Akun", 215f, topY + 12f, paint)
+                c.drawText("No. Rekening / Keterangan", 330f, topY + 12f, paint)
+                c.drawText("Saldo Kas (Rp)", 470f, topY + 12f, paint)
+                return topY + 22f
             }
 
-            session.canvas.drawText(w.type.displayName, 215f, session.y + 11f, session.paint)
+            session.y = drawWalletsTableHeader(session.canvas, session.y)
 
-            for (i in accLines.indices) {
-                session.canvas.drawText(accLines[i], 330f, session.y + 11f + (i * 11f), session.paint)
+            val visibleLedgerWallets = if (editorialConfig.includeZeroBalanceWallets) {
+                state.wallets
+            } else {
+                state.wallets.filter { kotlin.math.abs(state.getWalletBalance(it.id)) > 0.001 }
             }
 
-            session.paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            session.paint.color = emeraldDark
-            session.canvas.drawText(formatRp(bal), 470f, session.y + 11f, session.paint)
+            if (visibleLedgerWallets.isEmpty()) {
+                paint.color = textMuted
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
+                paint.textSize = 8.5f
+                session.canvas.drawText("Tidak ada kantong kas yang ditampilkan sesuai pengaturan default.", 40f, session.y + 12f, paint)
+                session.y += 22f
+            } else {
+                for ((idx, w) in visibleLedgerWallets.withIndex()) {
+                    val bal = state.getWalletBalance(w.id)
+                    paint.textSize = 8f
+                    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
 
-            session.y += rowHeight
+                    val nameLines = wrapText(w.name, paint, 165f)
+                    val accLines = wrapText(w.accountNumber.ifBlank { "-" }, paint, 130f)
+                    val maxLines = maxOf(nameLines.size, accLines.size)
+                    val rowHeight = 16f + (maxLines - 1) * 11f + 5f
+
+                    session.ensureSpace(rowHeight) { c, topY -> drawWalletsTableHeader(c, topY) }
+
+                    session.paint.color = if (idx % 2 == 0) bgLight else Color.WHITE
+                    session.canvas.drawRect(RectF(32f, session.y, 563f, session.y + rowHeight), session.paint)
+
+                    session.paint.color = textDark
+                    for (i in nameLines.indices) {
+                        session.canvas.drawText(nameLines[i], 40f, session.y + 11f + (i * 11f), session.paint)
+                    }
+
+                    session.canvas.drawText(w.type.displayName, 215f, session.y + 11f, session.paint)
+
+                    for (i in accLines.indices) {
+                        session.canvas.drawText(accLines[i], 330f, session.y + 11f + (i * 11f), session.paint)
+                    }
+
+                    session.paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    session.paint.color = emeraldDark
+                    session.canvas.drawText(formatRp(bal), 470f, session.y + 11f, session.paint)
+
+                    session.y += rowHeight
+                }
+            }
+
+            session.y += 16f
         }
-
-        session.y += 16f
 
         // 4. SECTION 2: JURNAL MUTASI BERPASANGAN LENGKAP (AUDIT TRAIL + DETAIL AKUN DEBIT/KREDIT)
-        PdfSectionWriters.drawJournalEntriesWithLinesTable(
-            session = session,
-            state = state,
-            entries = scoped.filteredEntries,
-            sectionTitle = editorialConfig.resolveSectionTitle(PdfSectionKey.JOURNAL_LEDGER, isTactical, "${secNo++}.") + " (${scoped.filteredEntries.size} Entri)",
-            emeraldDark = emeraldDark,
-            emeraldPrimary = emeraldPrimary,
-            coralRed = coralRed,
-            blueInfo = Color.rgb(30, 136, 229),
-            textDark = textDark,
-            textMuted = textMuted,
-            bgLight = bgLight,
-            editorialConfig = editorialConfig
-        )
+        if (editorialConfig.isSectionIncluded(PdfSectionKey.JOURNAL_LEDGER)) {
+            PdfSectionWriters.drawJournalEntriesWithLinesTable(
+                session = session,
+                state = state,
+                entries = scoped.filteredEntries,
+                sectionTitle = editorialConfig.resolveSectionTitle(PdfSectionKey.JOURNAL_LEDGER, isTactical, "${secNo++}.") + " (${scoped.filteredEntries.size} Entri)",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                coralRed = coralRed,
+                blueInfo = Color.rgb(30, 136, 229),
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgLight,
+                editorialConfig = editorialConfig
+            )
+        }
+
+        if (editorialConfig.includeMultiCurrencySummary) {
+            PdfSectionWriters.drawMultiCurrencyWalletsSection(
+                session = session,
+                state = state,
+                sectionTitle = "${secNo++}. Ringkasan Dompet Valas & Ekuivalen IDR",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgLight
+            )
+        }
+
+        if (editorialConfig.includeIbadahObligationsSummary) {
+            PdfSectionWriters.drawIbadahObligationsSummarySection(
+                session = session,
+                state = state,
+                sectionTitle = "${secNo++}. Ringkasan Kewajiban Ibadah (Fidyah, Kafarat, Wakaf, Qurban)",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                goldAccent = goldAccent,
+                textDark = textDark,
+                textMuted = textMuted,
+                bgLight = bgLight
+            )
+        }
 
         PdfSectionWriters.drawClosingNoteSection(session, editorialConfig, emeraldDark, textDark, bgLight)
 
@@ -1087,7 +1218,7 @@ object FinancialPdfGenerator {
         )
 
         val cal = Calendar.getInstance()
-        val printDateStr = SimpleDateFormat("dd MMMM yyyy HH:mm", Locale("id", "ID")).format(cal.time)
+        val printDateStr = AmanahFormatters.formatDateTimeFull(cal.time)
         val hijriDate = HijriCalendarEngine.fromGregorian(cal.time, manualOffsetDays = state.selectedHijriOffset)
 
         val emeraldDark = session.emeraldDark
@@ -1113,7 +1244,7 @@ object FinancialPdfGenerator {
         paint.color = Color.WHITE
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         paint.textSize = 15f
-        val defaultBrand = if (useTacticalText) "DOSIR KEUANGAN TAKTIS AMANAH" else docTitle.uppercase(Locale("id", "ID"))
+        val defaultBrand = if (useTacticalText) "DOSIR KEUANGAN TAKTIS AMANAH" else docTitle.uppercase(Locale.forLanguageTag("id-ID"))
         val brandTitle = editorialConfig.headerBrandTitle.trim().ifBlank { defaultBrand }
         canvas.drawText(brandTitle.take(46), 46f, session.y + 24f, paint)
 
@@ -1171,212 +1302,225 @@ object FinancialPdfGenerator {
 
         var secNo = 1
         // 3. SECTION 1: RINCIAN SALDO SELURUH DOMPET & REKENING
-        paint.color = emeraldDark
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        paint.textSize = 10.5f
-        session.canvas.drawText(editorialConfig.resolveSectionTitle(PdfSectionKey.WALLETS, isTactical, "${secNo++}."), 32f, session.y, paint)
-        session.y += 14f
-
-        fun drawWalletTableHeader(c: Canvas, topY: Float): Float {
-            paint.color = emeraldPrimary
-            c.drawRoundRect(RectF(32f, topY, 563f, topY + 18f), 4f, 4f, paint)
-            paint.color = Color.WHITE
-            paint.textSize = 8.5f
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            c.drawText("Nama Kantong / Rekening", 40f, topY + 12f, paint)
-            c.drawText("Tipe Akun", 230f, topY + 12f, paint)
-            c.drawText("Nomor Rekening", 340f, topY + 12f, paint)
-            c.drawText("Saldo Saat Ini (Rp)", 465f, topY + 12f, paint)
-            return topY + 22f
-        }
-
-        session.y = drawWalletTableHeader(session.canvas, session.y)
-
-        if (state.wallets.isEmpty()) {
-            paint.color = textMuted
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
-            paint.textSize = 8.5f
-            session.canvas.drawText("Belum ada akun dompet kas yang terdaftar.", 40f, session.y + 12f, paint)
-            session.y += 24f
-        } else {
-            var rowIndex = 0
-            for (w in state.wallets) {
-                session.ensureSpace(18f) { c, topY -> drawWalletTableHeader(c, topY) }
-                val balance = state.getWalletBalance(w.id)
-                if (rowIndex % 2 == 1) {
-                    paint.color = bgRowAlt
-                    session.canvas.drawRect(RectF(32f, session.y, 563f, session.y + 16f), paint)
-                }
-                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                paint.color = emeraldDark
-                paint.textSize = 8.5f
-                session.canvas.drawText(w.name, 40f, session.y + 11f, paint)
-
-                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-                paint.color = textMuted
-                session.canvas.drawText(w.type.displayName, 230f, session.y + 11f, paint)
-                session.canvas.drawText(w.accountNumber.ifBlank { "-" }, 340f, session.y + 11f, paint)
-
-                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                paint.color = if (balance >= 0) emeraldPrimary else coralRed
-                session.canvas.drawText("Rp ${formatRp(balance)}", 465f, session.y + 11f, paint)
-
-                session.y += 16f
-                rowIndex++
-            }
-            // Garis total dompet
-            session.ensureSpace(20f)
+        if (editorialConfig.isSectionIncluded(PdfSectionKey.WALLETS)) {
             paint.color = emeraldDark
-            session.canvas.drawLine(32f, session.y + 2f, 563f, session.y + 2f, paint)
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            paint.textSize = 9f
-            session.canvas.drawText("TOTAL SALDO KAS TERSEDIA:", 280f, session.y + 14f, paint)
-            session.canvas.drawText("Rp ${formatRp(totalWalletBalance)}", 465f, session.y + 14f, paint)
-            session.y += 26f
-        }
+            paint.textSize = 10.5f
+            session.canvas.drawText(editorialConfig.resolveSectionTitle(PdfSectionKey.WALLETS, isTactical, "${secNo++}."), 32f, session.y, paint)
+            session.y += 14f
 
-        // 4. SECTION 2: BUKU PIUTANG KEBAJIKAN (QARDHUL HASAN)
-        session.ensureSpace(35f)
-        paint.color = emeraldDark
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        paint.textSize = 10.5f
-        session.canvas.drawText("2. Rekapitulasi Piutang Kebajikan (Qardhul Hasan)", 32f, session.y, paint)
-        session.y += 14f
-
-        fun drawReceivableTableHeader(c: Canvas, topY: Float): Float {
-            paint.color = blueInfo
-            c.drawRoundRect(RectF(32f, topY, 563f, topY + 18f), 4f, 4f, paint)
-            paint.color = Color.WHITE
-            paint.textSize = 8.5f
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            c.drawText("Nama Peminjam (Debitur)", 40f, topY + 12f, paint)
-            c.drawText("Jatuh Tempo", 200f, topY + 12f, paint)
-            c.drawText("Total Dipinjam", 295f, topY + 12f, paint)
-            c.drawText("Sisa Piutang", 390f, topY + 12f, paint)
-            c.drawText("Status Akad", 485f, topY + 12f, paint)
-            return topY + 22f
-        }
-
-        session.y = drawReceivableTableHeader(session.canvas, session.y)
-
-        if (receivables.isEmpty()) {
-            paint.color = textMuted
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
-            paint.textSize = 8.5f
-            session.canvas.drawText("Tidak ada data piutang kebajikan yang tercatat.", 40f, session.y + 12f, paint)
-            session.y += 24f
-        } else {
-            var rowIndex = 0
-            val sdf = SimpleDateFormat("dd/MM/yyyy", Locale("id", "ID"))
-            for (q in receivables) {
-                session.ensureSpace(18f) { c, topY -> drawReceivableTableHeader(c, topY) }
-                if (rowIndex % 2 == 1) {
-                    paint.color = bgRowAlt
-                    session.canvas.drawRect(RectF(32f, session.y, 563f, session.y + 16f), paint)
-                }
-
-                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                paint.color = emeraldDark
+            fun drawWalletTableHeader(c: Canvas, topY: Float): Float {
+                paint.color = emeraldPrimary
+                c.drawRoundRect(RectF(32f, topY, 563f, topY + 18f), 4f, 4f, paint)
+                paint.color = Color.WHITE
                 paint.textSize = 8.5f
-                session.canvas.drawText(q.counterpartyName, 40f, session.y + 11f, paint)
-
-                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-                paint.color = textMuted
-                val dueStr = q.dueDateMillis?.let { sdf.format(Date(it)) } ?: "Tanpa Batas"
-                session.canvas.drawText(dueStr, 200f, session.y + 11f, paint)
-                session.canvas.drawText("Rp ${formatRp(q.totalAmount)}", 295f, session.y + 11f, paint)
-
                 paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                c.drawText("Nama Kantong / Rekening", 40f, topY + 12f, paint)
+                c.drawText("Tipe Akun", 230f, topY + 12f, paint)
+                c.drawText("Nomor Rekening", 340f, topY + 12f, paint)
+                c.drawText("Saldo Saat Ini (Rp)", 465f, topY + 12f, paint)
+                return topY + 22f
+            }
+
+            session.y = drawWalletTableHeader(session.canvas, session.y)
+
+            val visibleCompWallets = if (editorialConfig.includeZeroBalanceWallets) {
+                state.wallets
+            } else {
+                state.wallets.filter { kotlin.math.abs(state.getWalletBalance(it.id)) > 0.001 }
+            }
+
+            if (visibleCompWallets.isEmpty()) {
+                paint.color = textMuted
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
+                paint.textSize = 8.5f
+                val msg = if (state.wallets.isNotEmpty()) {
+                    "Seluruh kantong bersaldo Rp 0 disembunyikan sesuai pengaturan default."
+                } else {
+                    "Belum ada akun dompet kas yang terdaftar."
+                }
+                session.canvas.drawText(msg, 40f, session.y + 12f, paint)
+                session.y += 24f
+            } else {
+                var rowIndex = 0
+                for (w in visibleCompWallets) {
+                    session.ensureSpace(18f) { c, topY -> drawWalletTableHeader(c, topY) }
+                    val balance = state.getWalletBalance(w.id)
+                    if (rowIndex % 2 == 1) {
+                        paint.color = bgRowAlt
+                        session.canvas.drawRect(RectF(32f, session.y, 563f, session.y + 16f), paint)
+                    }
+                    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    paint.color = emeraldDark
+                    paint.textSize = 8.5f
+                    session.canvas.drawText(w.name, 40f, session.y + 11f, paint)
+
+                    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                    paint.color = textMuted
+                    session.canvas.drawText(w.type.displayName, 230f, session.y + 11f, paint)
+                    session.canvas.drawText(w.accountNumber.ifBlank { "-" }, 340f, session.y + 11f, paint)
+
+                    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    paint.color = if (balance >= 0) emeraldPrimary else coralRed
+                    session.canvas.drawText("Rp ${formatRp(balance)}", 465f, session.y + 11f, paint)
+
+                    session.y += 16f
+                    rowIndex++
+                }
+                // Garis total dompet
+                session.ensureSpace(20f)
+                paint.color = emeraldDark
+                session.canvas.drawLine(32f, session.y + 2f, 563f, session.y + 2f, paint)
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                paint.textSize = 9f
+                session.canvas.drawText("TOTAL SALDO KAS TERSEDIA:", 280f, session.y + 14f, paint)
+                session.canvas.drawText("Rp ${formatRp(totalWalletBalance)}", 465f, session.y + 14f, paint)
+                session.y += 26f
+            }
+        }
+
+        // 4 & 5. SECTION 2 & 3: BUKU PIUTANG & HUTANG SYARIAH (QARDHUL HASAN)
+        if (editorialConfig.isSectionIncluded(PdfSectionKey.QARDH_HASAN)) {
+            session.ensureSpace(35f)
+            paint.color = emeraldDark
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textSize = 10.5f
+            session.canvas.drawText("${secNo++}. Rekapitulasi Piutang Kebajikan (Qardhul Hasan)", 32f, session.y, paint)
+            session.y += 14f
+
+            fun drawReceivableTableHeader(c: Canvas, topY: Float): Float {
                 paint.color = blueInfo
-                session.canvas.drawText("Rp ${formatRp(q.remainingAmount)}", 390f, session.y + 11f, paint)
-
-                paint.textSize = 8f
-                paint.color = if (q.status == QardhStatus.LUNAS) emeraldPrimary else textMuted
-                session.canvas.drawText(q.status.displayName, 485f, session.y + 11f, paint)
-
-                session.y += 16f
-                rowIndex++
-            }
-            session.ensureSpace(20f)
-            paint.color = blueInfo
-            session.canvas.drawLine(32f, session.y + 2f, 563f, session.y + 2f, paint)
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            paint.textSize = 9f
-            session.canvas.drawText("TOTAL PIUTANG AKTIF BELUM TERTARIK:", 220f, session.y + 14f, paint)
-            session.canvas.drawText("Rp ${formatRp(totalPiutang)}", 465f, session.y + 14f, paint)
-            session.y += 26f
-        }
-
-        // 5. SECTION 3: BUKU HUTANG SYARIAH (KEWAJIBAN PENGGUNA)
-        session.ensureSpace(35f)
-        paint.color = emeraldDark
-        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        paint.textSize = 10.5f
-        session.canvas.drawText("3. Rekapitulasi Kewajiban Hutang Syariah Pengguna", 32f, session.y, paint)
-        session.y += 14f
-
-        fun drawPayableTableHeader(c: Canvas, topY: Float): Float {
-            paint.color = coralRed
-            c.drawRoundRect(RectF(32f, topY, 563f, topY + 18f), 4f, 4f, paint)
-            paint.color = Color.WHITE
-            paint.textSize = 8.5f
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            c.drawText("Pemberi Pinjaman (Kreditur)", 40f, topY + 12f, paint)
-            c.drawText("Jatuh Tempo", 200f, topY + 12f, paint)
-            c.drawText("Total Pokok", 295f, topY + 12f, paint)
-            c.drawText("Sisa Hutang", 390f, topY + 12f, paint)
-            c.drawText("Status Kewajiban", 485f, topY + 12f, paint)
-            return topY + 22f
-        }
-
-        session.y = drawPayableTableHeader(session.canvas, session.y)
-
-        if (payables.isEmpty()) {
-            paint.color = textMuted
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
-            paint.textSize = 8.5f
-            session.canvas.drawText("Alhamdulillah, tidak ada catatan kewajiban hutang.", 40f, session.y + 12f, paint)
-            session.y += 24f
-        } else {
-            var rowIndex = 0
-            val sdf = SimpleDateFormat("dd/MM/yyyy", Locale("id", "ID"))
-            for (q in payables) {
-                session.ensureSpace(18f) { c, topY -> drawPayableTableHeader(c, topY) }
-                if (rowIndex % 2 == 1) {
-                    paint.color = bgRowAlt
-                    session.canvas.drawRect(RectF(32f, session.y, 563f, session.y + 16f), paint)
-                }
-
-                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                paint.color = emeraldDark
+                c.drawRoundRect(RectF(32f, topY, 563f, topY + 18f), 4f, 4f, paint)
+                paint.color = Color.WHITE
                 paint.textSize = 8.5f
-                session.canvas.drawText(q.counterpartyName, 40f, session.y + 11f, paint)
-
-                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-                paint.color = textMuted
-                val dueStr = q.dueDateMillis?.let { sdf.format(Date(it)) } ?: "Tanpa Batas"
-                session.canvas.drawText(dueStr, 200f, session.y + 11f, paint)
-                session.canvas.drawText("Rp ${formatRp(q.totalAmount)}", 295f, session.y + 11f, paint)
-
                 paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                paint.color = coralRed
-                session.canvas.drawText("Rp ${formatRp(q.remainingAmount)}", 390f, session.y + 11f, paint)
-
-                paint.textSize = 8f
-                paint.color = if (q.status == QardhStatus.LUNAS) emeraldPrimary else textMuted
-                session.canvas.drawText(q.status.displayName, 485f, session.y + 11f, paint)
-
-                session.y += 16f
-                rowIndex++
+                c.drawText("Nama Peminjam (Debitur)", 40f, topY + 12f, paint)
+                c.drawText("Jatuh Tempo", 200f, topY + 12f, paint)
+                c.drawText("Total Dipinjam", 295f, topY + 12f, paint)
+                c.drawText("Sisa Piutang", 390f, topY + 12f, paint)
+                c.drawText("Status Akad", 485f, topY + 12f, paint)
+                return topY + 22f
             }
-            session.ensureSpace(20f)
-            paint.color = coralRed
-            session.canvas.drawLine(32f, session.y + 2f, 563f, session.y + 2f, paint)
+
+            session.y = drawReceivableTableHeader(session.canvas, session.y)
+
+            if (receivables.isEmpty()) {
+                paint.color = textMuted
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
+                paint.textSize = 8.5f
+                session.canvas.drawText("Tidak ada data piutang kebajikan yang tercatat.", 40f, session.y + 12f, paint)
+                session.y += 24f
+            } else {
+                var rowIndex = 0
+                for (q in receivables) {
+                    session.ensureSpace(18f) { c, topY -> drawReceivableTableHeader(c, topY) }
+                    if (rowIndex % 2 == 1) {
+                        paint.color = bgRowAlt
+                        session.canvas.drawRect(RectF(32f, session.y, 563f, session.y + 16f), paint)
+                    }
+
+                    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    paint.color = emeraldDark
+                    paint.textSize = 8.5f
+                    session.canvas.drawText(q.counterpartyName, 40f, session.y + 11f, paint)
+
+                    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                    paint.color = textMuted
+                    val dueStr = q.dueDateMillis?.let { AmanahFormatters.formatDateSlash(Date(it)) } ?: "Tanpa Batas"
+                    session.canvas.drawText(dueStr, 200f, session.y + 11f, paint)
+                    session.canvas.drawText("Rp ${formatRp(q.totalAmount)}", 295f, session.y + 11f, paint)
+
+                    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    paint.color = blueInfo
+                    session.canvas.drawText("Rp ${formatRp(q.remainingAmount)}", 390f, session.y + 11f, paint)
+
+                    paint.textSize = 8f
+                    paint.color = if (q.status == QardhStatus.LUNAS) emeraldPrimary else textMuted
+                    session.canvas.drawText(q.status.displayName, 485f, session.y + 11f, paint)
+
+                    session.y += 16f
+                    rowIndex++
+                }
+                session.ensureSpace(20f)
+                paint.color = blueInfo
+                session.canvas.drawLine(32f, session.y + 2f, 563f, session.y + 2f, paint)
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                paint.textSize = 9f
+                session.canvas.drawText("TOTAL PIUTANG AKTIF BELUM TERTARIK:", 220f, session.y + 14f, paint)
+                session.canvas.drawText("Rp ${formatRp(totalPiutang)}", 465f, session.y + 14f, paint)
+                session.y += 26f
+            }
+
+            // BUKU HUTANG SYARIAH (KEWAJIBAN PENGGUNA)
+            session.ensureSpace(35f)
+            paint.color = emeraldDark
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            paint.textSize = 9f
-            session.canvas.drawText("TOTAL HUTANG YANG WAJIB DILUNASI:", 220f, session.y + 14f, paint)
-            session.canvas.drawText("Rp ${formatRp(totalHutang)}", 465f, session.y + 14f, paint)
-            session.y += 26f
+            paint.textSize = 10.5f
+            session.canvas.drawText("${secNo++}. Rekapitulasi Kewajiban Hutang Syariah Pengguna", 32f, session.y, paint)
+            session.y += 14f
+
+            fun drawPayableTableHeader(c: Canvas, topY: Float): Float {
+                paint.color = coralRed
+                c.drawRoundRect(RectF(32f, topY, 563f, topY + 18f), 4f, 4f, paint)
+                paint.color = Color.WHITE
+                paint.textSize = 8.5f
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                c.drawText("Pemberi Pinjaman (Kreditur)", 40f, topY + 12f, paint)
+                c.drawText("Jatuh Tempo", 200f, topY + 12f, paint)
+                c.drawText("Total Pokok", 295f, topY + 12f, paint)
+                c.drawText("Sisa Hutang", 390f, topY + 12f, paint)
+                c.drawText("Status Kewajiban", 485f, topY + 12f, paint)
+                return topY + 22f
+            }
+
+            session.y = drawPayableTableHeader(session.canvas, session.y)
+
+            if (payables.isEmpty()) {
+                paint.color = textMuted
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
+                paint.textSize = 8.5f
+                session.canvas.drawText("Alhamdulillah, tidak ada catatan kewajiban hutang.", 40f, session.y + 12f, paint)
+                session.y += 24f
+            } else {
+                var rowIndex = 0
+                for (q in payables) {
+                    session.ensureSpace(18f) { c, topY -> drawPayableTableHeader(c, topY) }
+                    if (rowIndex % 2 == 1) {
+                        paint.color = bgRowAlt
+                        session.canvas.drawRect(RectF(32f, session.y, 563f, session.y + 16f), paint)
+                    }
+
+                    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    paint.color = emeraldDark
+                    paint.textSize = 8.5f
+                    session.canvas.drawText(q.counterpartyName, 40f, session.y + 11f, paint)
+
+                    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                    paint.color = textMuted
+                    val dueStr = q.dueDateMillis?.let { AmanahFormatters.formatDateSlash(Date(it)) } ?: "Tanpa Batas"
+                    session.canvas.drawText(dueStr, 200f, session.y + 11f, paint)
+                    session.canvas.drawText("Rp ${formatRp(q.totalAmount)}", 295f, session.y + 11f, paint)
+
+                    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    paint.color = coralRed
+                    session.canvas.drawText("Rp ${formatRp(q.remainingAmount)}", 390f, session.y + 11f, paint)
+
+                    paint.textSize = 8f
+                    paint.color = if (q.status == QardhStatus.LUNAS) emeraldPrimary else textMuted
+                    session.canvas.drawText(q.status.displayName, 485f, session.y + 11f, paint)
+
+                    session.y += 16f
+                    rowIndex++
+                }
+                session.ensureSpace(20f)
+                paint.color = coralRed
+                session.canvas.drawLine(32f, session.y + 2f, 563f, session.y + 2f, paint)
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                paint.textSize = 9f
+                session.canvas.drawText("TOTAL HUTANG YANG WAJIB DILUNASI:", 220f, session.y + 14f, paint)
+                session.canvas.drawText("Rp ${formatRp(totalHutang)}", 465f, session.y + 14f, paint)
+                session.y += 26f
+            }
         }
 
         // 6. SECTION: RINCIAN ARUS KAS KASAB VS NON-KASAB & PENGELUARAN PER KATEGORI
@@ -1452,6 +1596,33 @@ object FinancialPdfGenerator {
         session.canvas.drawText("Prinsip Fiqih: 'Harta yang bersih adalah harta yang ditunaikan zakatnya dan disucikan dari riba.' (QS. At-Taubah: 103)", 32f, session.y + 14f, paint)
         session.canvas.drawText("Pencatatan hutang piutang selaras syariat QS. Al-Baqarah: 282 tanpa bunga dan tanpa denda riba.", 32f, session.y + 26f, paint)
         session.y += 34f
+
+        if (editorialConfig.includeIbadahObligationsSummary) {
+            PdfSectionWriters.drawIbadahObligationsSummarySection(
+                session = session,
+                state = state,
+                sectionTitle = "${secNo++}. Ringkasan Kewajiban Ibadah (Fidyah, Kafarat, Wakaf, Qurban)",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                goldAccent = goldAccent,
+                textDark = emeraldDark,
+                textMuted = textMuted,
+                bgLight = bgCard
+            )
+        }
+
+        if (editorialConfig.includeMultiCurrencySummary) {
+            PdfSectionWriters.drawMultiCurrencyWalletsSection(
+                session = session,
+                state = state,
+                sectionTitle = "${secNo++}. Ringkasan Dompet Valas & Ekuivalen IDR",
+                emeraldDark = emeraldDark,
+                emeraldPrimary = emeraldPrimary,
+                textDark = emeraldDark,
+                textMuted = textMuted,
+                bgLight = bgCard
+            )
+        }
 
         PdfSectionWriters.drawClosingNoteSection(session, editorialConfig, emeraldDark, emeraldDark, bgCard)
 

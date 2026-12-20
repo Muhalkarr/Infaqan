@@ -15,9 +15,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.CallMade
+import androidx.compose.material.icons.automirrored.filled.CallReceived
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,8 +36,9 @@ import com.example.core.qardh.QardhRecord
 import com.example.core.qardh.QardhStatus
 import com.example.core.qardh.QardhType
 import com.example.core.state.AmanahLedgerViewModel
+import com.example.core.util.AmanahFormatters
+import com.example.presentation.components.DalilCrossLinkDialog
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -41,17 +46,28 @@ import java.util.*
 fun QardhScreen(
     viewModel: AmanahLedgerViewModel,
     onBackClick: () -> Unit,
-    onOpenDrawer: () -> Unit = {}
+    onOpenDrawer: () -> Unit = {},
+    onNavigateToIslamicGrounding: () -> Unit = {}
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val rupiahFormat = remember {
-        NumberFormat.getCurrencyInstance(Locale("id", "ID")).apply { maximumFractionDigits = 0 }
-    }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val rupiahFormat = AmanahFormatters.currencyFormat()
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editingQardh by remember { mutableStateOf<QardhRecord?>(null) }
     var selectedQardhForInstallment by remember { mutableStateOf<QardhRecord?>(null) }
     var filterType by remember { mutableStateOf<QardhType?>(null) }
+    var showDalilDialog by remember { mutableStateOf(false) }
+
+    if (showDalilDialog) {
+        DalilCrossLinkDialog(
+            topicTitle = "Hutang Piutang (Qardhul Hasan)",
+            quranTagKeyword = "hutang",
+            hadithTagKeyword = "hutang",
+            qawaidTagKeyword = "mudayanah",
+            onDismiss = { showDalilDialog = false },
+            onOpenFullFiqhScreen = onNavigateToIslamicGrounding
+        )
+    }
 
     val totalPiutang = uiState.qardhRecords.filter { it.type == QardhType.PIUTANG_SAYA }.sumOf { it.remainingAmount }
     val totalHutang = uiState.qardhRecords.filter { it.type == QardhType.HUTANG_SAYA }.sumOf { it.remainingAmount }
@@ -78,6 +94,16 @@ fun QardhScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showDalilDialog = true },
+                        modifier = Modifier.testTag("qardh_dalil_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = "Landasan Dalil Hutang Piutang",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(
                         onClick = onOpenDrawer,
                         modifier = Modifier.testTag("qardh_menu_sidebar_button")
@@ -124,7 +150,7 @@ fun QardhScreen(
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                Icons.Default.MenuBook,
+                                Icons.AutoMirrored.Filled.MenuBook,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
@@ -168,7 +194,7 @@ fun QardhScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        Icons.Default.CallMade,
+                                        Icons.AutoMirrored.Filled.CallMade,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(16.dp)
@@ -204,7 +230,7 @@ fun QardhScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        Icons.Default.CallReceived,
+                                        Icons.AutoMirrored.Filled.CallReceived,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(16.dp)
@@ -338,7 +364,6 @@ fun QardhCardItem(
     onDelete: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")) }
 
     val isPiutang = record.type == QardhType.PIUTANG_SAYA
     val statusColor = when (record.status) {
@@ -440,7 +465,7 @@ if (record.dueDateMillis != null) {
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        if (daysLeft < 0) "Jatuh Tempo: Terlewat ${-daysLeft} hari!" else if (daysLeft == 0) "Jatuh Tempo: HARI INI!" else "Jatuh Tempo: ${dateFormat.format(Date(record.dueDateMillis))} ($daysLeft hari lagi)",
+                        if (daysLeft < 0) "Jatuh Tempo: Terlewat ${-daysLeft} hari!" else if (daysLeft == 0) "Jatuh Tempo: HARI INI!" else "Jatuh Tempo: ${AmanahFormatters.formatDateShort(Date(record.dueDateMillis))} ($daysLeft hari lagi)",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (isWarning) FontWeight.Bold else FontWeight.Normal
@@ -494,7 +519,7 @@ if (record.dueDateMillis != null) {
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    "${dateFormat.format(Date(inst.dateMillis))} • ${inst.note.ifBlank { "Cicilan" }}",
+                                    "${AmanahFormatters.formatDateShort(Date(inst.dateMillis))} • ${inst.note.ifBlank { "Cicilan" }}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

@@ -1,8 +1,10 @@
 package com.example.core.calendar
 
+import androidx.compose.runtime.Immutable
 import java.util.Calendar
 import java.util.Date
 
+@Immutable
 data class HijriDate(
     val year: Int,
     val month: Int,
@@ -77,6 +79,7 @@ data class HijriDate(
     }
 }
 
+@Immutable
 data class DualCalendarDay(
     val gregorianDate: Date,
     val gregorianDay: Int,

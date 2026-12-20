@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonetizationOn
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -55,6 +58,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -62,10 +66,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -74,6 +81,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.window.DialogProperties
+import com.example.presentation.components.UnsavedInputDiscardDialog
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.isTactical
 import com.example.ui.theme.TacticalSubScreenHeader
@@ -83,7 +92,7 @@ import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.ShareTechMonoFontFamily
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +101,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -104,12 +119,13 @@ import com.example.core.receipt.ReceiptAttachment
 import com.example.core.receipt.ReceiptType
 import com.example.core.state.AmanahLedgerViewModel
 import com.example.core.wallet.WalletAccount
+import com.example.core.wallet.WalletCurrencyConfig
+import com.example.core.wallet.WalletCurrencyRate
+import com.example.core.wallet.WalletCurrencyRegistry
 import com.example.core.wallet.WalletType
-import com.example.ui.theme.EmeraldDark
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
+import com.example.core.util.AmanahFormatters
+import com.example.presentation.components.TrialBalanceReconciliationDialog
 import java.util.Date
-import java.util.Locale
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,15 +135,24 @@ fun MultiWalletScreen(
     onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val nf = AmanahFormatters.numberFormat()
 
     var selectedTabIndex by remember { mutableStateOf(0) }
     var showAddWalletDialog by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
     var editingWallet by remember { mutableStateOf<WalletAccount?>(null) }
+    var showReconciliationDialog by remember { mutableStateOf(false) }
 
     val isTactical = state.themeMode.isTactical
+
+    if (showReconciliationDialog) {
+        TrialBalanceReconciliationDialog(
+            accounts = state.accounts,
+            journalEntries = state.journalEntries,
+            onDismiss = { showReconciliationDialog = false }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -137,6 +162,12 @@ fun MultiWalletScreen(
                     subCode = "WLT//VAULT-03",
                     onBack = onNavigateBack,
                     trailingActions = {
+                        IconButton(
+                            onClick = { showReconciliationDialog = true },
+                            modifier = Modifier.testTag("wallet_reconciliation_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = "Audit Trial Balance & Rekonsiliasi", tint = MaterialTheme.colorScheme.primary)
+                        }
                         IconButton(
                             onClick = { showTransferDialog = true },
                             modifier = Modifier.testTag("wallet_top_transfer_button")
@@ -180,6 +211,12 @@ fun MultiWalletScreen(
                         }
                     },
                     actions = {
+                        IconButton(
+                            onClick = { showReconciliationDialog = true },
+                            modifier = Modifier.testTag("wallet_reconciliation_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = "Audit Trial Balance & Rekonsiliasi", tint = MaterialTheme.colorScheme.primary)
+                        }
                         IconButton(
                             onClick = { showTransferDialog = true },
                             modifier = Modifier.testTag("wallet_top_transfer_button")
@@ -234,18 +271,30 @@ fun MultiWalletScreen(
                     ) {
                         Column {
                             Text(
-                                text = "TOTAL SALDO SELURUH KANTONG",
+                                text = if (state.hasForeignCurrencyWallets) {
+                                    "TOTAL KEKAYAAN KANTONG (EKUIVALEN IDR)"
+                                } else {
+                                    "TOTAL SALDO SELURUH KANTONG"
+                                },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 letterSpacing = 0.5.sp
                             )
+                            val displayedTotal = if (state.hasForeignCurrencyWallets) state.totalWalletBalanceInIdr else state.totalWalletBalance
                             Text(
-                                text = if (state.securityConfig.isMaskBalance) "Rp ••••••••" else "Rp ${nf.format(state.totalWalletBalance)}",
+                                text = if (state.securityConfig.isMaskBalance) "Rp ••••••••" else "Rp ${nf.format(displayedTotal)}",
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Black,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                            if (state.hasForeignCurrencyWallets) {
+                                Text(
+                                    text = "Multi-mata uang aktif (kurs IDR dapat disesuaikan per kantong)",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
                         }
                         Surface(
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
@@ -311,18 +360,153 @@ fun MultiWalletScreen(
 
             if (selectedTabIndex == 0) {
                 // Wallet List Tab
+                val fxContext = LocalContext.current
+                val fxScope = rememberCoroutineScope()
+                var isSyncingFx by remember { mutableStateOf(false) }
+                var fxMeta by remember { mutableStateOf(com.example.core.gold.OnlineMarketRateSync.getFxSyncMeta(fxContext)) }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val hasForeignWallets = state.wallets.any {
+                        state.walletCurrencyConfig.isForeignCurrency(it.id)
+                    }
+                    if (hasForeignWallets) {
+                        item(key = "fx_online_sync_banner") {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Kurs Valas Dompet",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (fxMeta.lastSyncedAtMillis > 0L) {
+                                                "Sinkron: ${AmanahFormatters.formatDateTimeShort(fxMeta.lastSyncedAtMillis)}"
+                                            } else {
+                                                "Manual offline (bisa disinkron opsional)"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            if (!isSyncingFx) {
+                                                val foreignWallets = state.wallets.filter {
+                                                    state.walletCurrencyConfig.isForeignCurrency(it.id)
+                                                }
+                                                val codes = foreignWallets.map {
+                                                    state.getWalletCurrencyRate(it.id).currencyCode
+                                                }.toSet()
+                                                isSyncingFx = true
+                                                fxScope.launch {
+                                                    val res = com.example.core.gold.OnlineMarketRateSync.fetchLatestFxRatesToIdr(fxContext, codes)
+                                                    isSyncingFx = false
+                                                    res.onSuccess { rates ->
+                                                        foreignWallets.forEach { w ->
+                                                            val code = state.getWalletCurrencyRate(w.id).currencyCode
+                                                            val newRate = rates[code]
+                                                            if (newRate != null && newRate > 0.0) {
+                                                                viewModel.setWalletCurrencyRate(w.id, code, newRate)
+                                                            }
+                                                        }
+                                                        fxMeta = com.example.core.gold.OnlineMarketRateSync.getFxSyncMeta(fxContext)
+                                                        android.widget.Toast.makeText(
+                                                            fxContext,
+                                                            "Kurs valas berhasil diperbarui (${rates.size} mata uang).",
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }.onFailure {
+                                                        android.widget.Toast.makeText(
+                                                            fxContext,
+                                                            "Gagal sinkron online. Tetap menggunakan kurs manual offline.",
+                                                            android.widget.Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        enabled = !isSyncingFx,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("sync_fx_online_button")
+                                    ) {
+                                        if (isSyncingFx) {
+                                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(Icons.Default.Sync, contentDescription = "Sinkron kurs online", modifier = Modifier.size(16.dp))
+                                        }
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (isSyncingFx) "Sinkron..." else "Sinkron Online")
+                                    }
+                                }
+                                var fxWorkerCfg by remember {
+                                    mutableStateOf(com.example.core.worker.MarketAndApprovalSyncWorker.loadConfig(fxContext))
+                                }
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(
+                                            text = "Sinkron Valas Harian Otomatis",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "Perbarui kurs dompet valas di latar belakang saat online.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    androidx.compose.material3.Switch(
+                                        checked = fxWorkerCfg.autoSyncFxDaily,
+                                        onCheckedChange = { enabled ->
+                                            fxWorkerCfg = com.example.core.worker.MarketAndApprovalSyncWorker.updateConfig(
+                                                context = fxContext,
+                                                autoSyncFxDaily = enabled
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("toggle_auto_fx_daily_sync")
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     items(state.wallets, key = { it.id }) { wallet ->
                         val balance = state.getWalletBalance(wallet.id)
+                        val currencyRate = state.getWalletCurrencyRate(wallet.id)
+                        val idrEquivalent = state.getWalletBalanceInIdr(wallet.id)
                         val linkedAcc = state.getAccount(wallet.linkedAccountId)
                         WalletCardItem(
                             wallet = wallet,
                             balance = balance,
+                            currencyRate = currencyRate,
+                            idrEquivalent = idrEquivalent,
                             linkedAccount = linkedAcc,
                             isMasked = state.securityConfig.isMaskBalance,
                             onEdit = { editingWallet = wallet },
@@ -378,7 +562,6 @@ fun MultiWalletScreen(
                         items(state.walletMutations, key = { it.id }) { mutation ->
                             val fromWallet = state.getWallet(mutation.fromWalletId)
                             val toWallet = state.getWallet(mutation.toWalletId)
-                            val sdf = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("id", "ID"))
 
                             Card(
                                 colors = CardDefaults.cardColors(
@@ -418,7 +601,7 @@ fun MultiWalletScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = sdf.format(Date(mutation.timestampMillis)),
+                                                    text = AmanahFormatters.formatDateTimeShort(mutation.timestampMillis),
                                                     fontSize = 11.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -477,6 +660,7 @@ fun MultiWalletScreen(
         WalletFormBottomSheet(
             initialWallet = editingWallet,
             initialBalance = curBal,
+            initialCurrencyRate = editingWallet?.let { state.getWalletCurrencyRate(it.id) } ?: WalletCurrencyRate(),
             assetAccounts = assetAccounts,
             onCreateAccount = { name, code ->
                 viewModel.addNewAssetAccount(name, code)
@@ -484,6 +668,9 @@ fun MultiWalletScreen(
             onDismiss = {
                 showAddWalletDialog = false
                 editingWallet = null
+            },
+            onSaveCurrency = { walletId, code, rate ->
+                viewModel.setWalletCurrencyRate(walletId, code, rate)
             },
             onSave = { wallet, targetBalance ->
                 viewModel.saveWalletWithBalance(wallet, targetBalance, isEdit = editingWallet != null)
@@ -519,14 +706,18 @@ fun MultiWalletScreen(
 private fun WalletCardItem(
     wallet: WalletAccount,
     balance: Double,
+    currencyRate: WalletCurrencyRate = WalletCurrencyRate(),
+    idrEquivalent: Double = balance,
     linkedAccount: Account? = null,
     isMasked: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onTransferFrom: () -> Unit
 ) {
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+    val nf = AmanahFormatters.numberFormat()
     val walletColor = Color(wallet.colorHex)
+    val isForeign = currencyRate.currencyCode != "IDR"
+    val currencySymbol = WalletCurrencyRegistry.symbolFor(currencyRate.currencyCode)
 
     val icon = when (wallet.type) {
         WalletType.CASH -> Icons.Default.MonetizationOn
@@ -535,6 +726,7 @@ private fun WalletCardItem(
         WalletType.E_WALLET -> Icons.Default.QrCode
         WalletType.GOLD_ASSET -> Icons.Default.Savings
         WalletType.SPECIAL_SAVINGS -> Icons.Default.CreditCard
+        WalletType.ZAKAT_MANDATORY -> Icons.Default.VerifiedUser
         WalletType.OTHER -> Icons.Default.AccountBalanceWallet
     }
 
@@ -594,6 +786,21 @@ private fun WalletCardItem(
                                     )
                                 }
                             }
+                            if (isForeign) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = RoundedCornerShape(4.dp)
+                                ) {
+                                    Text(
+                                        text = currencyRate.currencyCode,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                         Text(
                             text = "${wallet.institutionName} • ${wallet.type.displayName}",
@@ -621,11 +828,11 @@ private fun WalletCardItem(
                 }
 
                 Row {
-                    IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit Kantong", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "Hapus", tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                    IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Delete, contentDescription = "Hapus Kantong", tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -639,16 +846,24 @@ private fun WalletCardItem(
             ) {
                 Column {
                     Text(
-                        text = "Saldo Akun Terkait",
+                        text = if (isForeign) "Saldo (${currencyRate.currencyCode}) • Kurs 1 = Rp ${nf.format(currencyRate.rateToIdr)}" else "Saldo Akun Terkait",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = if (isMasked) "Rp ••••••••" else "Rp ${nf.format(balance)}",
+                        text = if (isMasked) "$currencySymbol ••••••••" else "$currencySymbol ${nf.format(balance)}",
                         fontWeight = FontWeight.Black,
                         fontSize = 18.sp,
                         color = if (balance >= 0) walletColor else MaterialTheme.colorScheme.error
                     )
+                    if (isForeign) {
+                        Text(
+                            text = if (isMasked) "≈ Rp ••••••••" else "≈ Rp ${nf.format(idrEquivalent)}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                 }
 
                 if (wallet.accountNumber.isNotBlank()) {
@@ -669,13 +884,13 @@ private fun WalletCardItem(
 internal fun WalletFormBottomSheet(
     initialWallet: WalletAccount?,
     initialBalance: Double,
+    initialCurrencyRate: WalletCurrencyRate = WalletCurrencyRate(),
     assetAccounts: List<Account>,
     onCreateAccount: (name: String, code: String) -> String,
     onDismiss: () -> Unit,
+    onSaveCurrency: (walletId: String, currencyCode: String, rateToIdr: Double) -> Unit = { _, _, _ -> },
     onSave: (WalletAccount, Double) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
     val defaultAccountForType: (WalletType) -> String = { type ->
         when (type) {
             WalletType.CASH -> "acc_cash"
@@ -684,8 +899,15 @@ internal fun WalletFormBottomSheet(
             WalletType.BANK_KONVENSIONAL -> assetAccounts.firstOrNull { it.id == "acc_bank_konven" }?.id ?: "acc_bank"
             WalletType.SPECIAL_SAVINGS -> assetAccounts.firstOrNull { it.id == "acc_bank_special" }?.id ?: "acc_bank"
             WalletType.GOLD_ASSET -> "acc_gold"
+            WalletType.ZAKAT_MANDATORY -> assetAccounts.firstOrNull { it.id == "acc_zakat_reserve" }?.id ?: "acc_zakat_reserve"
             WalletType.OTHER -> assetAccounts.firstOrNull { it.id == "acc_other_asset" }?.id ?: "acc_other_asset"
         }
+    }
+
+    val initialBalanceText = remember(initialWallet, initialBalance) {
+        if (initialWallet != null) {
+            if (initialBalance > 0.0) initialBalance.toLong().toString() else "0"
+        } else ""
     }
 
     var name by remember { mutableStateOf(initialWallet?.name ?: "") }
@@ -695,15 +917,19 @@ internal fun WalletFormBottomSheet(
     var linkedAccountId by remember {
         mutableStateOf(initialWallet?.linkedAccountId ?: defaultAccountForType(selectedType))
     }
-    var balanceText by remember {
-        mutableStateOf(
-            if (initialWallet != null) {
-                if (initialBalance > 0.0) initialBalance.toLong().toString() else "0"
-            } else ""
-        )
-    }
+    var balanceText by remember { mutableStateOf(initialBalanceText) }
     var notes by remember { mutableStateOf(initialWallet?.notes ?: "") }
     var isDefault by remember { mutableStateOf(initialWallet?.isDefault ?: false) }
+    var selectedCurrencyCode by remember(initialWallet, initialCurrencyRate) {
+        mutableStateOf(initialCurrencyRate.currencyCode)
+    }
+    var currencyRateText by remember(initialWallet, initialCurrencyRate) {
+        mutableStateOf(
+            if (initialCurrencyRate.currencyCode == "IDR") "1"
+            else initialCurrencyRate.rateToIdr.toLong().toString()
+        )
+    }
+    var currencyExpanded by remember { mutableStateOf(false) }
 
     var typeExpanded by remember { mutableStateOf(false) }
     var accountExpanded by remember { mutableStateOf(false) }
@@ -711,6 +937,58 @@ internal fun WalletFormBottomSheet(
     var showCreateAccountDialog by remember { mutableStateOf(false) }
     var newAccountName by remember { mutableStateOf("") }
     var newAccountCode by remember { mutableStateOf("") }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+
+    val hasUnsavedChanges = if (initialWallet == null) {
+        name.isNotBlank() || institutionName.isNotBlank() || accountNumber.isNotBlank() ||
+            balanceText.isNotBlank() || notes.isNotBlank()
+    } else {
+        name != initialWallet.name ||
+            institutionName != initialWallet.institutionName ||
+            accountNumber != initialWallet.accountNumber ||
+            selectedType != initialWallet.type ||
+            linkedAccountId != initialWallet.linkedAccountId ||
+            balanceText != initialBalanceText ||
+            notes != initialWallet.notes
+    }
+
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { targetValue ->
+            if (targetValue == SheetValue.Hidden && hasUnsavedChanges) {
+                showDiscardDialog = true
+                false
+            } else {
+                true
+            }
+        }
+    )
+
+    val attemptDismiss = {
+        if (hasUnsavedChanges) {
+            showDiscardDialog = true
+        } else {
+            onDismiss()
+        }
+    }
+
+    BackHandler(enabled = hasUnsavedChanges && !showDiscardDialog && !showCreateAccountDialog) {
+        showDiscardDialog = true
+    }
+
+    if (showDiscardDialog) {
+        UnsavedInputDiscardDialog(
+            title = "Batalkan Pengisian Kantong?",
+            message = "Anda sudah mengisi data kantong rekening yang belum disimpan. Lanjutkan mengisi atau buang perubahan?",
+            continueLabel = "Lanjut Mengisi",
+            discardLabel = "Buang & Tutup",
+            onContinue = { showDiscardDialog = false },
+            onDiscard = {
+                showDiscardDialog = false
+                onDismiss()
+            }
+        )
+    }
 
     val colorHex = when (selectedType) {
         WalletType.CASH -> 0xFF10B981
@@ -719,15 +997,19 @@ internal fun WalletFormBottomSheet(
         WalletType.E_WALLET -> 0xFF0284C7
         WalletType.GOLD_ASSET -> 0xFFF59E0B
         WalletType.SPECIAL_SAVINGS -> 0xFF8B5CF6
+        WalletType.ZAKAT_MANDATORY -> 0xFFD97706
         WalletType.OTHER -> 0xFF64748B
     }
 
-    val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+    val nf = AmanahFormatters.numberFormat()
     val currentNumericBalance = balanceText.toDoubleOrNull() ?: 0.0
 
     if (showCreateAccountDialog) {
         AlertDialog(
             onDismissRequest = { showCreateAccountDialog = false },
+            properties = DialogProperties(
+                dismissOnClickOutside = newAccountName.isBlank() && newAccountCode.isBlank()
+            ),
             title = { Text("Buat Akun Buku Besar Aset Baru", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -777,9 +1059,10 @@ internal fun WalletFormBottomSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = attemptDismiss,
         sheetState = sheetState,
         dragHandle = { BottomSheetDefaults.DragHandle() },
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !hasUnsavedChanges),
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
@@ -827,7 +1110,7 @@ internal fun WalletFormBottomSheet(
                         )
                     }
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(onClick = attemptDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Tutup")
                 }
             }
@@ -863,7 +1146,7 @@ internal fun WalletFormBottomSheet(
                         label = { Text("Tipe Kantong") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = typeExpanded) },
                         modifier = Modifier
-                            .menuAnchor()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                             .fillMaxWidth()
                     )
                     ExposedDropdownMenu(
@@ -902,7 +1185,7 @@ internal fun WalletFormBottomSheet(
                         },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = accountExpanded) },
                         modifier = Modifier
-                            .menuAnchor()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                             .fillMaxWidth()
                     )
                     ExposedDropdownMenu(
@@ -1062,6 +1345,67 @@ internal fun WalletFormBottomSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                // 5b. Mata Uang & Kurs Konversi IDR (Multi-Currency)
+                ExposedDropdownMenuBox(
+                    expanded = currencyExpanded,
+                    onExpandedChange = { currencyExpanded = !currencyExpanded }
+                ) {
+                    val curPreset = WalletCurrencyRegistry.presetFor(selectedCurrencyCode)
+                    OutlinedTextField(
+                        value = "${curPreset.code} — ${curPreset.displayName}",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Mata Uang Kantong") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = currencyExpanded) },
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                            .testTag("wallet_currency_dropdown")
+                    )
+                    ExposedDropdownMenu(
+                        expanded = currencyExpanded,
+                        onDismissRequest = { currencyExpanded = false }
+                    ) {
+                        WalletCurrencyRegistry.supportedCurrencies.forEach { preset ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (preset.code == "IDR") preset.displayName
+                                        else "${preset.displayName} (Default: Rp ${nf.format(preset.defaultRateToIdr)})"
+                                    )
+                                },
+                                onClick = {
+                                    selectedCurrencyCode = preset.code
+                                    currencyRateText = if (preset.code == "IDR") "1" else preset.defaultRateToIdr.toLong().toString()
+                                    currencyExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (selectedCurrencyCode != "IDR") {
+                    val parsedRate = currencyRateText.toDoubleOrNull() ?: WalletCurrencyRegistry.defaultRateFor(selectedCurrencyCode)
+                    val idrEq = currentNumericBalance * parsedRate
+                    OutlinedTextField(
+                        value = currencyRateText,
+                        onValueChange = { raw -> currencyRateText = raw.filter { it.isDigit() } },
+                        label = { Text("Kurs 1 $selectedCurrencyCode ke Rupiah (IDR)") },
+                        prefix = { Text("Rp ", fontWeight = FontWeight.Bold) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        supportingText = {
+                            Text(
+                                text = "Ekuivalen IDR: Rp ${nf.format(idrEq)}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("wallet_currency_rate_input")
+                    )
+                }
+
                 // 6. Catatan
                 OutlinedTextField(
                     value = notes,
@@ -1078,8 +1422,9 @@ internal fun WalletFormBottomSheet(
             Button(
                 onClick = {
                     if (name.isNotBlank()) {
+                        val resolvedWalletId = initialWallet?.id ?: "w_${UUID.randomUUID().toString().take(8)}"
                         val wallet = WalletAccount(
-                            id = initialWallet?.id ?: "w_${UUID.randomUUID().toString().take(8)}",
+                            id = resolvedWalletId,
                             name = name.trim(),
                             type = selectedType,
                             institutionName = if (institutionName.isNotBlank()) institutionName.trim() else selectedType.displayName,
@@ -1090,6 +1435,8 @@ internal fun WalletFormBottomSheet(
                             notes = notes.trim()
                         )
                         val targetBal = balanceText.toDoubleOrNull() ?: 0.0
+                        val rateVal = if (selectedCurrencyCode == "IDR") 1.0 else (currencyRateText.toDoubleOrNull() ?: WalletCurrencyRegistry.defaultRateFor(selectedCurrencyCode))
+                        onSaveCurrency(resolvedWalletId, selectedCurrencyCode, rateVal)
                         onSave(wallet, targetBal)
                     }
                 },
@@ -1120,12 +1467,70 @@ private fun WalletTransferBottomSheet(
     onDismiss: () -> Unit,
     onTransfer: (fromId: String, toId: String, amount: Double, adminFee: Double, note: String, receipt: ReceiptAttachment?) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var fromWalletId by remember { mutableStateOf(wallets.firstOrNull()?.id ?: "") }
+    var toWalletId by remember { mutableStateOf(wallets.getOrNull(1)?.id ?: wallets.firstOrNull()?.id ?: "") }
+    var amountText by remember { mutableStateOf("") }
+    var adminFeeText by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+
+    var fromExpanded by remember { mutableStateOf(false) }
+    var toExpanded by remember { mutableStateOf(false) }
+
+    // Receipt Attachment fields
+    var attachReceipt by remember { mutableStateOf(false) }
+    var receiptRefNumber by remember { mutableStateOf("") }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+
+    val hasUnsavedChanges = wallets.size >= 2 && (
+        amountText.isNotBlank() ||
+            adminFeeText.isNotBlank() ||
+            note.isNotBlank() ||
+            receiptRefNumber.isNotBlank()
+        )
+
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { targetValue ->
+            if (targetValue == SheetValue.Hidden && hasUnsavedChanges) {
+                showDiscardDialog = true
+                false
+            } else {
+                true
+            }
+        }
+    )
+
+    val attemptDismiss = {
+        if (hasUnsavedChanges) {
+            showDiscardDialog = true
+        } else {
+            onDismiss()
+        }
+    }
+
+    BackHandler(enabled = hasUnsavedChanges && !showDiscardDialog) {
+        showDiscardDialog = true
+    }
+
+    if (showDiscardDialog) {
+        UnsavedInputDiscardDialog(
+            title = "Batalkan Mutasi Antar-Kantong?",
+            message = "Nominal atau keterangan mutasi yang Anda ketik belum dieksekusi. Yakin ingin menutup formulir ini?",
+            continueLabel = "Lanjut Mengisi",
+            discardLabel = "Buang & Tutup",
+            onContinue = { showDiscardDialog = false },
+            onDiscard = {
+                showDiscardDialog = false
+                onDismiss()
+            }
+        )
+    }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = attemptDismiss,
         sheetState = sheetState,
         dragHandle = { BottomSheetDefaults.DragHandle() },
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !hasUnsavedChanges),
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
@@ -1163,19 +1568,6 @@ private fun WalletTransferBottomSheet(
             }
             return@ModalBottomSheet
         }
-
-        var fromWalletId by remember { mutableStateOf(wallets[0].id) }
-        var toWalletId by remember { mutableStateOf(wallets.getOrNull(1)?.id ?: wallets[0].id) }
-        var amountText by remember { mutableStateOf("") }
-        var adminFeeText by remember { mutableStateOf("") }
-        var note by remember { mutableStateOf("") }
-
-        var fromExpanded by remember { mutableStateOf(false) }
-        var toExpanded by remember { mutableStateOf(false) }
-
-        // Receipt Attachment fields
-        var attachReceipt by remember { mutableStateOf(false) }
-        var receiptRefNumber by remember { mutableStateOf("") }
 
         Column(
             modifier = Modifier
@@ -1221,7 +1613,7 @@ private fun WalletTransferBottomSheet(
                         )
                     }
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(onClick = attemptDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Tutup")
                 }
             }
@@ -1248,7 +1640,7 @@ private fun WalletTransferBottomSheet(
                         label = { Text("Dari Kantong (Sumber)") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = fromExpanded) },
                         modifier = Modifier
-                            .menuAnchor()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                             .fillMaxWidth()
                     )
                     ExposedDropdownMenu(
@@ -1266,7 +1658,7 @@ private fun WalletTransferBottomSheet(
                                     ) {
                                         Text(w.name, fontSize = 13.sp)
                                         Text(
-                                            text = "Rp ${NumberFormat.getNumberInstance(Locale("id", "ID")).format(bal)}",
+                                            text = "Rp ${AmanahFormatters.formatNumber(bal)}",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = if (bal < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -1295,7 +1687,7 @@ private fun WalletTransferBottomSheet(
                         label = { Text("Ke Kantong (Tujuan)") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = toExpanded) },
                         modifier = Modifier
-                            .menuAnchor()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                             .fillMaxWidth()
                     )
                     ExposedDropdownMenu(
@@ -1334,7 +1726,7 @@ private fun WalletTransferBottomSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                val nf = NumberFormat.getNumberInstance(Locale("id", "ID"))
+                val nf = AmanahFormatters.numberFormat()
                 val curAmount = amountText.toDoubleOrNull() ?: 0.0
                 val curAdminFee = adminFeeText.toDoubleOrNull() ?: 0.0
                 val totalDeduction = curAmount + curAdminFee

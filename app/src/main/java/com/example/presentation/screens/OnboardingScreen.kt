@@ -31,6 +31,9 @@ import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -87,17 +90,17 @@ fun OnboardingScreen(
                 title = "Ahlan wa Sahlan",
                 subtitle = "Panduan Keuangan Syariah Amanah",
                 description = "Selamat datang di Infaqan Syariah (Amanah Ledger).\nAsisten cerdas untuk memandu pencatatan keuangan pribadi & keluarga yang patuh syariah, terhindar dari riba, disiplin zakat, serta menumbuhkan keberkahan harta.",
-                icon = Icons.Default.MenuBook,
+                icon = Icons.AutoMirrored.Filled.MenuBook,
                 iconColor = primaryColor,
                 badges = listOf("✨ Fiqh Muamalah Teruji", "🕊️ Bebas Riba", "🕌 Berkah Finansial")
             ),
             OnboardingPage(
-                title = "100% Privat & Aman",
-                subtitle = "Keamanan Tanpa Kompromi",
-                description = "Aplikasi ini beroperasi 100% offline (lokal) pada perangkat Anda.\nKami tidak pernah terhubung ke bank atau e-wallet, dan tidak pernah mengunggah data keuangan Anda ke server manapun.",
+                title = "Offline-First, Privat & Aman",
+                subtitle = "Kendali Penuh Data Keuangan Anda",
+                description = "Semua pencatatan Room Double-Entry beroperasi secara offline di perangkat Anda tanpa pernah mengakses rekening bank atau e-wallet.\nUntuk keamanan ganti perangkat, tersedia ekspor terenkripsi AES-256-GCM (.amanah) maupun cadangan Cloud Firestore opsional via Google Sign-In atas kendali penuh Anda.",
                 icon = Icons.Default.Security,
                 iconColor = if (isTactical) secondaryColor else coralRed,
-                badges = listOf("🔒 100% Offline Lokal", "🛡️ Tanpa Akses Cloud Luar", "📱 Data Milik Anda")
+                badges = listOf("🔒 Offline-First Lokal", "🔐 Enkripsi AES-256", "☁️ Cloud Backup Opsional")
             ),
             OnboardingPage(
                 title = "Hisab Maliyah Berpasangan",
@@ -215,7 +218,7 @@ fun OnboardingScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (isTactical) Icons.Default.Bolt else Icons.Default.MenuBook,
+                            imageVector = if (isTactical) Icons.Default.Bolt else Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = null,
                             tint = primaryColor,
                             modifier = Modifier.size(20.dp)
@@ -583,7 +586,7 @@ fun OnboardingScreen(
                             .testTag("onboarding_prev_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Sebelumnya",
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(16.dp)
@@ -643,7 +646,7 @@ fun OnboardingScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Icon(
-                            imageVector = Icons.Default.ArrowForward,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = "Berikutnya",
                             tint = onPrimaryColor,
                             modifier = Modifier.size(16.dp)

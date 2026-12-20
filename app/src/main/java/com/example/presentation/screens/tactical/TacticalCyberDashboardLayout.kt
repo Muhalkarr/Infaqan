@@ -8,10 +8,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +27,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
@@ -70,11 +73,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -100,11 +107,10 @@ import com.example.ui.theme.CyberTerminalSurfaceVariant
 import com.example.ui.theme.CyberTerminalTextPrimary
 import com.example.ui.theme.CyberTerminalTextSecondary
 import com.example.ui.theme.ShareTechMonoFontFamily
+import com.example.core.util.AmanahFormatters
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -131,6 +137,7 @@ fun TacticalCyberDashboardView(
     onNavigateToHaulNisab: () -> Unit,
     onNavigateToVaultHistory: () -> Unit,
     onNavigateToFaraidh: () -> Unit,
+    onNavigateToAnalytics: () -> Unit = {},
     onSelectEntryForDetail: (JournalEntry) -> Unit,
     onEditEntry: (String) -> Unit,
     onDeleteEntry: (JournalEntry) -> Unit,
@@ -138,15 +145,24 @@ fun TacticalCyberDashboardView(
     onDeleteRezeki: (RezekiNonTunaiRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val nf = remember { NumberFormat.getNumberInstance(Locale("id", "ID")) }
-    var currentClock by remember { mutableStateOf("") }
-
-    LaunchedEffect(Unit) {
-        val sdf = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-        while (true) {
-            currentClock = sdf.format(Date())
-            delay(1000)
+    val nf = remember { AmanahFormatters.numberFormat() }
+    var streamSearchQuery by remember { mutableStateOf("") }
+    var streamDisplayLimit by remember { mutableIntStateOf(15) }
+    val filteredStreamEntries = remember(state.journalEntries, streamSearchQuery) {
+        if (streamSearchQuery.isBlank()) {
+            state.journalEntries
+        } else {
+            val trimmed = streamSearchQuery.trim()
+            state.journalEntries.filter {
+                it.description.contains(streamSearchQuery, ignoreCase = true) ||
+                    it.transactionType.contains(streamSearchQuery, ignoreCase = true) ||
+                    it.primaryAmount.toLong().toString().contains(trimmed) ||
+                    it.totalDebit.toLong().toString().contains(trimmed)
+            }
         }
+    }
+    val visibleStreamEntries = remember(filteredStreamEntries, streamDisplayLimit) {
+        filteredStreamEntries.take(streamDisplayLimit)
     }
 
     LazyColumn(
@@ -163,12 +179,11 @@ fun TacticalCyberDashboardView(
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { Spacer(modifier = Modifier.height(6.dp)) }
+        item(key = "tactical_top_spacer") { Spacer(modifier = Modifier.height(6.dp)) }
 
         // 1. COMMAND CONSOLE HEADER (Bukan AppBar biasa)
-        item {
+        item(key = "tactical_command_header") {
             TacticalCommandHeader(
-                currentClock = currentClock,
                 isMasked = state.securityConfig.isMaskBalance,
                 appDisplayMode = state.appDisplayMode,
                 onOpenDrawer = onOpenDrawer,
@@ -180,26 +195,29 @@ fun TacticalCyberDashboardView(
 
         // 2. SONAR RADAR HOLO-GRID & NISAB HAUL TARGET MONITOR (Detik 0:21 - 0:25)
         if (state.featureVisibilityConfig.isSyariahModuleEnabled && state.featureVisibilityConfig.showHaulNisab) {
-            item {
+            item(key = "tactical_sonar_radar") {
                 TacticalSonarRadarCard(
                     state = state,
                     nf = nf,
-                    onClick = onNavigateToHaulNisab
+                    onClick = onNavigateToHaulNisab,
+                    onNavigateToAnalytics = onNavigateToAnalytics,
+                    onNavigateToBudget = onNavigateToBudget
                 )
             }
         }
 
         // 3. ASSET MATRIX DIAGNOSTIC TERMINAL (Kartu Saldo Taktis Bersegmen LED)
-        item {
+        item(key = "tactical_asset_matrix") {
             TacticalAssetMatrixCard(
                 state = state,
                 nf = nf,
-                onNavigateToVaultHistory = onNavigateToVaultHistory
+                onNavigateToVaultHistory = onNavigateToVaultHistory,
+                onNavigateToAnalytics = onNavigateToAnalytics
             )
         }
 
         // 4. HEXAGONAL ACTION DOCK (Modular Action Nodes OP//01 - OP//06)
-        item {
+        item(key = "tactical_action_dock") {
             TacticalActionDock(
                 onAddTransaction = onNavigateToAddTransaction,
                 onAddRezeki = onNavigateToRezeki,
@@ -212,7 +230,7 @@ fun TacticalCyberDashboardView(
 
         // 5. VISUALISASI ALOKASI ANGGARAN MAQASHID SYARIAH
         if (state.featureVisibilityConfig.isOperationalModuleEnabled && state.featureVisibilityConfig.showBudgetAllocation) {
-            item {
+            item(key = "tactical_budget_chart") {
                 BudgetCategoryAllocationChart(
                     budgetCategories = state.budgets,
                     journalEntries = state.journalEntries,
@@ -224,7 +242,7 @@ fun TacticalCyberDashboardView(
 
         // 6. REZEKI NON-TUNAI TACTICAL MANIFEST
         if (state.featureVisibilityConfig.isOperationalModuleEnabled && state.featureVisibilityConfig.showRezekiNonTunai && state.rezekiNonTunaiList.isNotEmpty()) {
-            item {
+            item(key = "tactical_rezeki_manifest") {
                 TacticalRezekiManifestCard(
                     rezekiList = state.rezekiNonTunaiList,
                     nf = nf,
@@ -235,18 +253,24 @@ fun TacticalCyberDashboardView(
             }
         }
 
-        // 6. TELEMETRY TRANSACTION EVENT STREAM (Daftar Log Mutasi Jurnal Terminal)
-        item {
-            TacticalTransactionStreamSection(
-                entries = state.journalEntries,
-                nf = nf,
-                onSelectEntry = onSelectEntryForDetail,
-                onEditEntry = onEditEntry,
-                onDeleteEntry = onDeleteEntry
-            )
-        }
+        // 7. TELEMETRY TRANSACTION EVENT STREAM (Lazy items dengan view recycling)
+        tacticalTransactionStreamItems(
+            hasAnyEntries = state.journalEntries.isNotEmpty(),
+            searchQuery = streamSearchQuery,
+            onSearchQueryChange = { streamSearchQuery = it },
+            filteredCount = filteredStreamEntries.size,
+            visibleEntries = visibleStreamEntries,
+            displayLimit = streamDisplayLimit,
+            onLoadMore = { streamDisplayLimit += 30 },
+            onShowAll = { streamDisplayLimit = filteredStreamEntries.size },
+            onCollapse = { streamDisplayLimit = 15 },
+            nf = nf,
+            onSelectEntry = onSelectEntryForDetail,
+            onEditEntry = onEditEntry,
+            onDeleteEntry = onDeleteEntry
+        )
 
-        item { Spacer(modifier = Modifier.height(100.dp)) }
+        item(key = "tactical_bottom_spacer") { Spacer(modifier = Modifier.height(100.dp)) }
     }
 }
 
@@ -255,7 +279,6 @@ fun TacticalCyberDashboardView(
  */
 @Composable
 private fun TacticalCommandHeader(
-    currentClock: String,
     isMasked: Boolean,
     appDisplayMode: com.example.core.datastore.AppDisplayMode,
     onOpenDrawer: () -> Unit,
@@ -263,16 +286,6 @@ private fun TacticalCommandHeader(
     onTogglePrivacy: () -> Unit,
     onToggleDisplayMode: () -> Unit
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "led_sequence")
-    val ledProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "led_phase"
-    )
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -328,7 +341,7 @@ private fun TacticalCommandHeader(
                                     .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f), CutCornerShape(2.dp))
                                     .padding(horizontal = 4.dp, vertical = 1.dp)
                             ) {
-                                Text("v4.2", fontFamily = ShareTechMonoFontFamily, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary, maxLines = 1, softWrap = false)
+                                Text("v${com.example.BuildConfig.VERSION_NAME}", fontFamily = ShareTechMonoFontFamily, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary, maxLines = 1, softWrap = false)
                             }
                         }
                         Text(
@@ -386,43 +399,14 @@ private fun TacticalCommandHeader(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
 
-            // Sequence Indicator LED (01, 02, 03, 04) & Military Clock
+            // Sequence Indicator LED (01, 02, 03, 04) & Military Clock (terisolasi di leaf composable)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (i in 0..3) {
-                        val active = ledProgress.toInt() == i
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(
-                                        if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
-                                        CutCornerShape(1.dp)
-                                    )
-                            )
-                            Text(
-                                text = "0${i + 1}",
-                                fontFamily = ShareTechMonoFontFamily,
-                                fontSize = 8.5.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                            )
-                        }
-                    }
-                }
-
-                Text(
-                    text = "ZULU: ${if (currentClock.isNotBlank()) currentClock else "12:00:00"} // SYC",
-                    fontFamily = ShareTechMonoFontFamily,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    letterSpacing = 0.5.sp
-                )
+                TacticalLedSequenceRow()
+                TacticalZuluClockText()
             }
 
             // Mode Tampilan Switcher (Ringkas vs Lengkap)
@@ -498,33 +482,101 @@ private fun TacticalCommandHeader(
     }
 }
 
+@Composable
+private fun TacticalLedSequenceRow() {
+    var activeLedIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(500L)
+            activeLedIndex = (activeLedIndex + 1) % 4
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (i in 0..3) {
+            val active = activeLedIndex == i
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .background(
+                            if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                            CutCornerShape(1.dp)
+                        )
+                )
+                Text(
+                    text = "0${i + 1}",
+                    fontFamily = ShareTechMonoFontFamily,
+                    fontSize = 8.5.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TacticalZuluClockText() {
+    var currentClock by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            currentClock = AmanahFormatters.formatTimeHms(Date())
+            delay(1000L)
+        }
+    }
+    Text(
+        text = "ZULU: ${if (currentClock.isNotBlank()) currentClock else "12:00:00"} // SYC",
+        fontFamily = ShareTechMonoFontFamily,
+        fontSize = 9.sp,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        letterSpacing = 0.5.sp
+    )
+}
+
 /**
- * 2. Sonar Radar Hologram Card (Detik 0:21 - 0:25)
+ * 2. Sonar Radar Hologram Card (Dinamis mengikuti progres Nisab, siklus Haul 354 hari, dan filter titik transaksi)
  */
 @Composable
 private fun TacticalSonarRadarCard(
     state: AmanahLedgerUiState,
     nf: NumberFormat,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onNavigateToAnalytics: () -> Unit,
+    onNavigateToBudget: () -> Unit
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "radar_anim")
-    val sweepAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "radar_sweep"
-    )
+    var selectedCategory by rememberSaveable { mutableStateOf(TacticalRadarCategory.ALL) }
+    var showRadarInspectSheet by rememberSaveable { mutableStateOf(false) }
 
-    val haulDays = remember(state.haulStartDate) {
-        if (state.haulStartDate != null) {
-            val daysElapsed = ((System.currentTimeMillis() - state.haulStartDate) / (1000L * 60 * 60 * 24)).toInt()
-            maxOf(0, 354 - daysElapsed)
-        } else {
-            354
-        }
+    val radarSnapshot = remember(
+        state.journalEntries,
+        state.accounts,
+        state.ibadahDeposits,
+        state.haulStartDate,
+        state.totalAssets,
+        state.nisabThreshold,
+        state.isNisabReached,
+        selectedCategory
+    ) {
+        TacticalRadarEngine.buildSnapshot(
+            state = state,
+            selectedCategory = selectedCategory
+        )
+    }
+
+    val isMasked = state.securityConfig.isMaskBalance
+    val showHaulTarget = selectedCategory == TacticalRadarCategory.ALL || selectedCategory == TacticalRadarCategory.ZAKAT
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val errorColor = MaterialTheme.colorScheme.error
+
+    fun categoryColor(category: TacticalRadarCategory): Color = when (category) {
+        TacticalRadarCategory.ALL -> primaryColor
+        TacticalRadarCategory.INFAQ -> primaryColor
+        TacticalRadarCategory.ZAKAT -> secondaryColor
+        TacticalRadarCategory.OPERASIONAL -> errorColor
+        TacticalRadarCategory.TABUNGAN -> tertiaryColor
     }
 
     Card(
@@ -534,7 +586,7 @@ private fun TacticalSonarRadarCard(
             .testTag("tactical_sonar_radar_card"),
         shape = CutCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+        border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -543,23 +595,84 @@ private fun TacticalSonarRadarCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(modifier = Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CutCornerShape(1.dp)))
+                    Box(modifier = Modifier.size(6.dp).background(primaryColor, CutCornerShape(1.dp)))
                     Text(
-                        text = "TARGET POINT // HAUL & NISAB RADAR",
+                        text = if (selectedCategory == TacticalRadarCategory.ALL) {
+                            "TARGET POINT // HAUL & NISAB RADAR"
+                        } else {
+                            "RADAR TRANSAKSI // ${selectedCategory.label.uppercase()}"
+                        },
                         fontFamily = ChakraPetchFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        letterSpacing = 1.sp
+                        color = primaryColor,
+                        letterSpacing = 1.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
-                    text = if (state.isNisabReached) "[NISAB: REACHED]" else "[NISAB: SCANNING]",
+                    text = if (showHaulTarget) {
+                        when {
+                            radarSnapshot.isHaulComplete -> "[ZAKAT: LOCKED]"
+                            radarSnapshot.isNisabReached -> "[NISAB: REACHED]"
+                            else -> "[NISAB: ${radarSnapshot.nisabPercent}%]"
+                        }
+                    } else {
+                        "[${radarSnapshot.matchingCount} TITIK]"
+                    },
                     fontFamily = ShareTechMonoFontFamily,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (state.isNisabReached) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (showHaulTarget && radarSnapshot.isNisabReached) secondaryColor else MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            // Opsi Filter Kategori Titik Radar: Semua, Infaq, Zakat, Operasional, Tabungan
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TacticalRadarCategory.entries.forEach { category ->
+                    val isSelected = selectedCategory == category
+                    val count = radarSnapshot.categoryCounts[category] ?: 0
+                    val chipColor = categoryColor(category)
+                    Surface(
+                        shape = CutCornerShape(4.dp),
+                        color = if (isSelected) chipColor.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            width = if (isSelected) 1.2.dp else 0.8.dp,
+                            color = if (isSelected) chipColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CutCornerShape(4.dp))
+                            .clickable { selectedCategory = category }
+                            .testTag("radar_filter_${category.tagSuffix}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(chipColor, CutCornerShape(1.dp))
+                            )
+                            Text(
+                                text = "${category.label} ($count)",
+                                fontFamily = ShareTechMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) chipColor else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
             }
 
             Row(
@@ -568,107 +681,404 @@ private fun TacticalSonarRadarCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val radarOutlineColor = MaterialTheme.colorScheme.outline
-                val radarSweepColor = MaterialTheme.colorScheme.primary
-                val radarBlipColor = MaterialTheme.colorScheme.secondary
 
-                // Square Matrix Radar Canvas (Geometric Tactical HUD)
-                Box(
-                    modifier = Modifier
-                        .size(90.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, CutCornerShape(6.dp))
-                        .border(1.dp, radarOutlineColor.copy(alpha = 0.6f), CutCornerShape(6.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                        val center = Offset(size.width / 2f, size.height / 2f)
-                        val radius = size.width / 2f
+                // Square Matrix Radar Canvas (Ketuk untuk Inspeksi Daftar Transaksi & Deviasi Israf)
+                TacticalSonarRadarCanvas(
+                    radarOutlineColor = radarOutlineColor,
+                    radarSweepColor = primaryColor,
+                    radarBlipColor = secondaryColor,
+                    tertiaryBlipColor = tertiaryColor,
+                    errorBlipColor = errorColor,
+                    nisabProgress = radarSnapshot.nisabProgress,
+                    haulProgress = radarSnapshot.haulProgress,
+                    isNisabReached = radarSnapshot.isNisabReached,
+                    isHaulComplete = radarSnapshot.isHaulComplete,
+                    showHaulTarget = showHaulTarget,
+                    blips = radarSnapshot.blips,
+                    onInspectClick = { showRadarInspectSheet = true }
+                )
 
-                        // Concentric geometric square radar rings (sharp sci-fi grid)
-                        drawRect(radarOutlineColor, style = Stroke(width = 1.2f))
-                        drawRect(
-                            color = radarOutlineColor.copy(alpha = 0.65f),
-                            topLeft = Offset(size.width * 0.18f, size.height * 0.18f),
-                            size = androidx.compose.ui.geometry.Size(size.width * 0.64f, size.height * 0.64f),
-                            style = Stroke(width = 1f)
-                        )
-                        drawRect(
-                            color = radarOutlineColor.copy(alpha = 0.45f),
-                            topLeft = Offset(size.width * 0.35f, size.height * 0.35f),
-                            size = androidx.compose.ui.geometry.Size(size.width * 0.30f, size.height * 0.30f),
-                            style = Stroke(width = 1f)
-                        )
-
-                        // Crosshairs
-                        drawLine(radarOutlineColor.copy(alpha = 0.7f), Offset(center.x, 0f), Offset(center.x, size.height), 1f)
-                        drawLine(radarOutlineColor.copy(alpha = 0.7f), Offset(0f, center.y), Offset(size.width, center.y), 1f)
-
-                        // Sweep radar line
-                        val rad = Math.toRadians(sweepAngle.toDouble())
-                        val endX = center.x + radius * cos(rad).toFloat()
-                        val endY = center.y + radius * sin(rad).toFloat()
-                        drawLine(
-                            color = radarSweepColor,
-                            start = center,
-                            end = Offset(endX, endY),
-                            strokeWidth = 2.4f,
-                            cap = StrokeCap.Square
-                        )
-
-                        // Target blip (Emas Nisab) - Square Tactical Diamond
-                        val blipCenter = Offset(center.x + radius * 0.5f, center.y - radius * 0.3f)
-                        drawRect(
-                            color = radarBlipColor,
-                            topLeft = Offset(blipCenter.x - 4f, blipCenter.y - 4f),
-                            size = androidx.compose.ui.geometry.Size(8f, 8f)
-                        )
-                    }
-                }
-
-                // Data telemetry samping radar
+                // Data telemetry samping radar (dinamis mengikuti kategori filter aktif)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Ambang Nisab (85g Emas):",
-                        fontFamily = ShareTechMonoFontFamily,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "Rp ${nf.format(state.nisabThreshold.toLong())}",
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    Text(
-                        text = "Sisa Haul Hijriah (354 Hari):",
-                        fontFamily = ShareTechMonoFontFamily,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (showHaulTarget) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Ambang Nisab (85g Emas):",
+                                fontFamily = ShareTechMonoFontFamily,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (!isMasked) {
+                                Text(
+                                    text = "${radarSnapshot.nisabPercent}%",
+                                    fontFamily = ShareTechMonoFontFamily,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (radarSnapshot.isNisabReached) primaryColor else secondaryColor
+                                )
+                            }
+                        }
                         Text(
-                            text = "$haulDays HARI TERSISA",
+                            text = if (isMasked) "Rp ••••••" else "Rp ${nf.format(state.nisabThreshold.toLong())}",
                             fontFamily = ChakraPetchFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.primary
+                            fontSize = 15.sp,
+                            color = secondaryColor
                         )
-                        Box(
-                            modifier = Modifier
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), CutCornerShape(2.dp))
-                                .border(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), CutCornerShape(2.dp))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        ) {
-                            Text("LUNAR", fontFamily = ShareTechMonoFontFamily, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Text(
+                            text = "Sisa Haul Hijriah (354 Hari):",
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "${radarSnapshot.haulDaysRemaining} HARI TERSISA",
+                                fontFamily = ChakraPetchFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = primaryColor
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .background(primaryColor.copy(alpha = 0.14f), CutCornerShape(2.dp))
+                                    .border(0.7.dp, primaryColor.copy(alpha = 0.55f), CutCornerShape(2.dp))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            ) {
+                                Text("LUNAR", fontFamily = ShareTechMonoFontFamily, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = primaryColor)
+                            }
                         }
+
+                        Text(
+                            text = if (selectedCategory == TacticalRadarCategory.ALL) {
+                                "Titik Radar: ${radarSnapshot.matchingCount} entri (${radarSnapshot.blips.size} terplot)"
+                            } else {
+                                "Data Zakat: ${radarSnapshot.matchingCount} entri • ${if (isMasked) "Rp ••••••" else "Rp ${nf.format(radarSnapshot.totalFilteredAmount.toLong())}"}"
+                            },
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 9.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        val activeColor = categoryColor(selectedCategory)
+                        Text(
+                            text = "Volume ${selectedCategory.label}:",
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (isMasked) "Rp ••••••" else "Rp ${nf.format(radarSnapshot.totalFilteredAmount.toLong())}",
+                            fontFamily = ChakraPetchFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = activeColor
+                        )
+                        Text(
+                            text = "${radarSnapshot.matchingCount} transaksi terlacak di radar",
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val latestBlip = radarSnapshot.blips.firstOrNull()
+                        Text(
+                            text = if (latestBlip != null) {
+                                "Terbaru: ${latestBlip.label}"
+                            } else {
+                                "Belum ada titik transaksi pada kategori ini"
+                            },
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 9.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Ketuk radar untuk inspeksi →",
+                                fontFamily = ShareTechMonoFontFamily,
+                                fontSize = 9.sp,
+                                color = primaryColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                shape = CutCornerShape(4.dp),
+                                color = primaryColor.copy(alpha = 0.14f),
+                                border = BorderStroke(0.8.dp, primaryColor.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CutCornerShape(4.dp))
+                                    .clickable { showRadarInspectSheet = true }
+                                    .testTag("tactical_radar_inspect_btn")
+                            ) {
+                                Text(
+                                    text = "[INSPEKSI]",
+                                    fontFamily = ShareTechMonoFontFamily,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = primaryColor,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showHaulTarget) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Ketuk kotak radar untuk inspeksi transaksi & audit israf",
+                        fontFamily = ShareTechMonoFontFamily,
+                        fontSize = 9.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Surface(
+                        shape = CutCornerShape(4.dp),
+                        color = primaryColor.copy(alpha = 0.14f),
+                        border = BorderStroke(0.8.dp, primaryColor.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CutCornerShape(4.dp))
+                            .clickable { showRadarInspectSheet = true }
+                            .testTag("tactical_radar_inspect_btn")
+                    ) {
+                        Text(
+                            text = "[INSPEKSI]",
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = primaryColor,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
                     }
                 }
             }
         }
     }
+
+    if (showRadarInspectSheet) {
+        TacticalRadarInspectSheet(
+            state = state,
+            selectedCategory = selectedCategory,
+            categoryCounts = radarSnapshot.categoryCounts,
+            onSelectCategory = { selectedCategory = it },
+            nf = nf,
+            onDismiss = { showRadarInspectSheet = false },
+            onNavigateToAnalytics = onNavigateToAnalytics,
+            onNavigateToBudget = onNavigateToBudget,
+            onNavigateToHaulNisab = onClick
+        )
+    }
+}
+
+@Composable
+private fun TacticalSonarRadarCanvas(
+    radarOutlineColor: Color,
+    radarSweepColor: Color,
+    radarBlipColor: Color,
+    tertiaryBlipColor: Color,
+    errorBlipColor: Color,
+    nisabProgress: Float,
+    haulProgress: Float,
+    isNisabReached: Boolean,
+    isHaulComplete: Boolean,
+    showHaulTarget: Boolean,
+    blips: List<TacticalRadarBlip>,
+    onInspectClick: () -> Unit
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "radar_anim")
+    val sweepAngleState = infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "radar_sweep"
+    )
+
+    // Sudut target mengikuti progres siklus Haul 354 hari (-90° = jam 12, searah jarum jam)
+    val haulBlipAngleDeg = remember(haulProgress) { -90f + (haulProgress.coerceIn(0f, 1f) * 360f) }
+
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .size(94.dp)
+            .clip(CutCornerShape(6.dp))
+            .clickable { onInspectClick() }
+            .testTag("tactical_radar_canvas_inspect_btn")
+            .background(MaterialTheme.colorScheme.surfaceVariant, CutCornerShape(6.dp))
+            .border(1.dp, radarOutlineColor.copy(alpha = 0.6f), CutCornerShape(6.dp))
+            .padding(6.dp)
+            .drawWithCache {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = size.width / 2f
+                val outerStroke = Stroke(width = 1.2f)
+                val innerStroke = Stroke(width = 1f)
+                val midTopLeft = Offset(size.width * 0.18f, size.height * 0.18f)
+                val midSize = Size(size.width * 0.64f, size.height * 0.64f)
+                val innerTopLeft = Offset(size.width * 0.35f, size.height * 0.35f)
+                val innerSize = Size(size.width * 0.30f, size.height * 0.30f)
+
+                val normalizedDistance = if (isHaulComplete) {
+                    0f
+                } else {
+                    (1f - nisabProgress.coerceIn(0f, 1f)) * 0.72f + 0.14f
+                }
+                val haulBlipRad = Math.toRadians(haulBlipAngleDeg.toDouble())
+                val haulBlipCenter = Offset(
+                    x = center.x + (radius * normalizedDistance) * cos(haulBlipRad).toFloat(),
+                    y = center.y + (radius * normalizedDistance) * sin(haulBlipRad).toFloat()
+                )
+                val haulBlipSizePx = if (isNisabReached) 7f else 6f
+                val haulBlipTopLeft = Offset(haulBlipCenter.x - haulBlipSizePx / 2f, haulBlipCenter.y - haulBlipSizePx / 2f)
+                val haulBlipSize = Size(haulBlipSizePx, haulBlipSizePx)
+                val activeHaulColor = if (isNisabReached) radarSweepColor else radarBlipColor
+
+                val haulRingRadius = radius * 0.76f
+                val haulArcTopLeft = Offset(center.x - haulRingRadius, center.y - haulRingRadius)
+                val haulArcSize = Size(haulRingRadius * 2f, haulRingRadius * 2f)
+                val haulArcSweep = (haulProgress.coerceIn(0f, 1f) * 360f).coerceAtLeast(6f)
+                val haulArcStroke = Stroke(width = 2.2f, cap = StrokeCap.Round)
+                val reticleStroke = Stroke(width = 1.2f)
+                val reticleTopLeft = Offset(haulBlipCenter.x - 7f, haulBlipCenter.y - 7f)
+                val reticleSize = Size(14f, 14f)
+
+                val cachedBlips = blips.map { blip ->
+                    val rad = Math.toRadians(blip.angleDeg.toDouble())
+                    val pt = Offset(
+                        x = center.x + (radius * blip.normalizedRadius) * cos(rad).toFloat(),
+                        y = center.y + (radius * blip.normalizedRadius) * sin(rad).toFloat()
+                    )
+                    val color = when (blip.category) {
+                        TacticalRadarCategory.INFAQ -> radarSweepColor
+                        TacticalRadarCategory.ZAKAT -> radarBlipColor
+                        TacticalRadarCategory.OPERASIONAL -> errorBlipColor
+                        TacticalRadarCategory.TABUNGAN -> tertiaryBlipColor
+                        TacticalRadarCategory.ALL -> radarSweepColor
+                    }
+                    Triple(blip, pt, color)
+                }
+
+                onDrawBehind {
+                    drawRect(radarOutlineColor, style = outerStroke)
+                    drawRect(radarOutlineColor.copy(alpha = 0.65f), topLeft = midTopLeft, size = midSize, style = innerStroke)
+                    drawRect(radarOutlineColor.copy(alpha = 0.45f), topLeft = innerTopLeft, size = innerSize, style = innerStroke)
+                    drawLine(radarOutlineColor.copy(alpha = 0.7f), Offset(center.x, 0f), Offset(center.x, size.height), 1f)
+                    drawLine(radarOutlineColor.copy(alpha = 0.7f), Offset(0f, center.y), Offset(size.width, center.y), 1f)
+
+                    if (showHaulTarget) {
+                        drawArc(
+                            color = radarBlipColor.copy(alpha = if (haulProgress > 0f) 0.75f else 0.35f),
+                            startAngle = -90f,
+                            sweepAngle = haulArcSweep,
+                            useCenter = false,
+                            topLeft = haulArcTopLeft,
+                            size = haulArcSize,
+                            style = haulArcStroke
+                        )
+                    }
+
+                    // Titik-titik data transaksi hasil filter kategori
+                    for ((_, pt, color) in cachedBlips) {
+                        drawCircle(color = color.copy(alpha = 0.9f), radius = 3.2f, center = pt)
+                    }
+
+                    // Titik target Haul & Nisab utama
+                    if (showHaulTarget) {
+                        drawRect(color = activeHaulColor, topLeft = haulBlipTopLeft, size = haulBlipSize)
+                        if (isNisabReached) {
+                            drawRect(
+                                color = radarBlipColor.copy(alpha = 0.85f),
+                                topLeft = reticleTopLeft,
+                                size = reticleSize,
+                                style = reticleStroke
+                            )
+                        }
+                    }
+                }
+            }
+            .drawBehind {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = size.width / 2f
+                val sweepDeg = sweepAngleState.value
+                val rad = Math.toRadians(sweepDeg.toDouble())
+                val endX = center.x + radius * cos(rad).toFloat()
+                val endY = center.y + radius * sin(rad).toFloat()
+                drawLine(
+                    color = radarSweepColor,
+                    start = center,
+                    end = Offset(endX, endY),
+                    strokeWidth = 2.4f,
+                    cap = StrokeCap.Square
+                )
+
+                // Efek ping sonar pada titik-titik data saat sapuan radar lewat
+                for (blip in blips) {
+                    val angularDelta = kotlin.math.abs(((sweepDeg - blip.angleDeg + 540f) % 360f) - 180f)
+                    if (angularDelta < 28f) {
+                        val pingIntensity = 1f - angularDelta / 28f
+                        val blipRad = Math.toRadians(blip.angleDeg.toDouble())
+                        val pingCenter = Offset(
+                            x = center.x + (radius * blip.normalizedRadius) * cos(blipRad).toFloat(),
+                            y = center.y + (radius * blip.normalizedRadius) * sin(blipRad).toFloat()
+                        )
+                        val color = when (blip.category) {
+                            TacticalRadarCategory.INFAQ -> radarSweepColor
+                            TacticalRadarCategory.ZAKAT -> radarBlipColor
+                            TacticalRadarCategory.OPERASIONAL -> errorBlipColor
+                            TacticalRadarCategory.TABUNGAN -> tertiaryBlipColor
+                            TacticalRadarCategory.ALL -> radarSweepColor
+                        }
+                        drawCircle(
+                            color = color.copy(alpha = pingIntensity * 0.5f),
+                            radius = 3.5f + (1f - pingIntensity) * 7f,
+                            center = pingCenter
+                        )
+                    }
+                }
+
+                // Efek ping sonar untuk titik target Haul/Nisab utama
+                if (showHaulTarget) {
+                    val angularDelta = kotlin.math.abs(((sweepDeg - haulBlipAngleDeg + 540f) % 360f) - 180f)
+                    if (angularDelta < 34f) {
+                        val pingIntensity = (1f - angularDelta / 34f)
+                        val normalizedDistance = if (isHaulComplete) 0f else (1f - nisabProgress.coerceIn(0f, 1f)) * 0.72f + 0.14f
+                        val blipRad = Math.toRadians(haulBlipAngleDeg.toDouble())
+                        val pingCenter = Offset(
+                            x = center.x + (radius * normalizedDistance) * cos(blipRad).toFloat(),
+                            y = center.y + (radius * normalizedDistance) * sin(blipRad).toFloat()
+                        )
+                        drawCircle(
+                            color = (if (isNisabReached) radarSweepColor else radarBlipColor).copy(alpha = pingIntensity * 0.48f),
+                            radius = 4f + (1f - pingIntensity) * 9f,
+                            center = pingCenter
+                        )
+                    }
+                }
+            }
+    )
 }
 
 /**
@@ -678,8 +1088,32 @@ private fun TacticalSonarRadarCard(
 private fun TacticalAssetMatrixCard(
     state: AmanahLedgerUiState,
     nf: NumberFormat,
-    onNavigateToVaultHistory: () -> Unit
+    onNavigateToVaultHistory: () -> Unit,
+    onNavigateToAnalytics: () -> Unit = {}
 ) {
+    var selectedMeterMode by rememberSaveable { mutableStateOf(TacticalSignalMeterMode.SLI) }
+    val meterState = remember(
+        state.journalEntries,
+        state.accounts,
+        state.rules,
+        state.budgets,
+        state.wallets,
+        state.rezekiNonTunaiList,
+        state.nisabThreshold,
+        state.defaultInfaqRate,
+        state.isPeriodScoped,
+        state.scopedVaultCarryOverBalance,
+        selectedMeterMode
+    ) {
+        TacticalLiquidityMeterEngine.compute(state = state, mode = selectedMeterMode)
+    }
+
+    val meterAccentColor = when (meterState.health) {
+        TacticalSignalHealth.OPTIMAL, TacticalSignalHealth.BALANCED -> MaterialTheme.colorScheme.primary
+        TacticalSignalHealth.WARNING -> MaterialTheme.colorScheme.secondary
+        TacticalSignalHealth.CRITICAL -> MaterialTheme.colorScheme.error
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth().testTag("tactical_asset_matrix_card"),
         shape = CutCornerShape(10.dp),
@@ -736,31 +1170,128 @@ private fun TacticalAssetMatrixCard(
                 }
             }
 
-            // Multimeter Bar Segments
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "LIQUIDITY SIGNAL METER:",
-                    fontFamily = ShareTechMonoFontFamily,
-                    fontSize = 9.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            // Dynamic Multimeter Bar Segments (terhubung ke rasio SLI atau kecukupan likuiditas kas)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val segments = 16
-                    for (i in 0 until segments) {
-                        val active = i < 11
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(8.dp)
-                                .background(
-                                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.88f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                                    CutCornerShape(1.dp)
-                                )
+                    Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                        Text(
+                            text = "LIQUIDITY SIGNAL METER:",
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 9.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "[${meterState.statusBadge}] • ${meterState.activeSegments}/${meterState.totalSegments} SEG",
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = meterAccentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TacticalSignalMeterMode.entries.forEach { mode ->
+                            val isSelected = selectedMeterMode == mode
+                            Surface(
+                                shape = CutCornerShape(3.dp),
+                                color = if (isSelected) meterAccentColor.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.dp else 0.7.dp,
+                                    color = if (isSelected) meterAccentColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CutCornerShape(3.dp))
+                                    .clickable { selectedMeterMode = mode }
+                                    .testTag("signal_meter_mode_${mode.tagSuffix}")
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    fontFamily = ShareTechMonoFontFamily,
+                                    fontSize = 9.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) meterAccentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CutCornerShape(4.dp))
+                        .clickable { onNavigateToAnalytics() }
+                        .padding(vertical = 2.dp)
+                        .testTag("liquidity_signal_meter_action"),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("liquidity_signal_meter_bar"),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        for (i in 0 until meterState.totalSegments) {
+                            val active = i < meterState.activeSegments
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(9.dp)
+                                    .background(
+                                        if (active) {
+                                            meterAccentColor.copy(alpha = 0.9f)
+                                        } else {
+                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                                        },
+                                        CutCornerShape(1.dp)
+                                    )
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = meterState.primaryMetricLabel,
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 6.dp)
+                        )
+                        Text(
+                            text = "[AUDIT →]",
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    Text(
+                        text = meterState.subCaption,
+                        fontFamily = ShareTechMonoFontFamily,
+                        fontSize = 8.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -787,7 +1318,11 @@ private fun TacticalAssetMatrixCard(
                     color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
                     shape = CutCornerShape(4.dp),
                     border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)),
-                    modifier = Modifier.clickable { onNavigateToVaultHistory() }
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CutCornerShape(4.dp))
+                        .clickable { onNavigateToVaultHistory() }
+                        .testTag("tactical_vault_logs_btn")
                 ) {
                     Text(
                         text = "[VAULT LOGS]",
@@ -1069,31 +1604,24 @@ private fun TacticalRezekiManifestCard(
 }
 
 /**
- * 6. Telemetry Transaction Event Stream (Daftar Log Mutasi Jurnal Terminal)
+ * 7. Telemetry Transaction Event Stream (Lazy items untuk scroll mulus)
  */
-@Composable
-private fun TacticalTransactionStreamSection(
-    entries: List<JournalEntry>,
+private fun LazyListScope.tacticalTransactionStreamItems(
+    hasAnyEntries: Boolean,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    filteredCount: Int,
+    visibleEntries: List<JournalEntry>,
+    displayLimit: Int,
+    onLoadMore: () -> Unit,
+    onShowAll: () -> Unit,
+    onCollapse: () -> Unit,
     nf: NumberFormat,
     onSelectEntry: (JournalEntry) -> Unit,
     onEditEntry: (String) -> Unit,
     onDeleteEntry: (JournalEntry) -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    var displayLimit by remember { mutableIntStateOf(15) }
-
-    val filteredEntries = remember(entries, searchQuery) {
-        if (searchQuery.isBlank()) entries
-        else entries.filter {
-            it.description.contains(searchQuery, ignoreCase = true) ||
-                it.transactionType.contains(searchQuery, ignoreCase = true) ||
-                it.primaryAmount.toLong().toString().contains(searchQuery.trim()) ||
-                it.totalDebit.toLong().toString().contains(searchQuery.trim())
-        }
-    }
-    val visibleEntries = filteredEntries.take(displayLimit)
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    item(key = "tactical_stream_header") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1108,18 +1636,20 @@ private fun TacticalTransactionStreamSection(
                 letterSpacing = 1.sp
             )
             Text(
-                text = "${visibleEntries.size}/${filteredEntries.size} RECORDS",
+                text = "${visibleEntries.size}/$filteredCount RECORDS",
                 fontFamily = ShareTechMonoFontFamily,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
         }
+    }
 
-        if (entries.isNotEmpty()) {
+    if (hasAnyEntries) {
+        item(key = "tactical_stream_search") {
             OutlinedTextField(
                 value = searchQuery,
-                onValueChange = { searchQuery = it },
+                onValueChange = onSearchQueryChange,
                 placeholder = {
                     Text(
                         "Cari catatan lama / nominal...",
@@ -1132,7 +1662,7 @@ private fun TacticalTransactionStreamSection(
                 },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
                             Icon(Icons.Default.Clear, contentDescription = "Hapus Pencarian", modifier = Modifier.size(16.dp))
                         }
                     }
@@ -1144,8 +1674,10 @@ private fun TacticalTransactionStreamSection(
                     .testTag("tactical_journal_search_input")
             )
         }
+    }
 
-        if (filteredEntries.isEmpty()) {
+    if (filteredCount == 0) {
+        item(key = "tactical_stream_empty") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1161,163 +1693,180 @@ private fun TacticalTransactionStreamSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val sdf = SimpleDateFormat("dd/MM/yy HH:mm", Locale("id", "ID"))
-                visibleEntries.forEach { entry ->
-                    val isIncome = entry.transactionType == "INFLOW" || entry.transactionType == "INCOME"
-                    val isPayout = entry.transactionType == "INFAQ_PAYOUT"
-                    val amountColor = when {
-                        isIncome -> MaterialTheme.colorScheme.primary
-                        isPayout -> MaterialTheme.colorScheme.secondary
-                        else -> MaterialTheme.colorScheme.error
-                    }
-                    val typeCode = when (entry.transactionType) {
-                        "INFLOW", "INCOME" -> "IN//KASAB"
-                        "EXPENSE" -> "OUT//EXPENSE"
-                        "INFAQ_PAYOUT" -> "ZIS//DISBURSE"
-                        "TRANSFER" -> "MUT//TRANSFER"
-                        else -> entry.transactionType
-                    }
+        }
+    } else {
+        items(items = visibleEntries, key = { it.id }) { entry ->
+            TacticalTransactionLogItem(
+                entry = entry,
+                nf = nf,
+                onSelectEntry = onSelectEntry,
+                onEditEntry = onEditEntry,
+                onDeleteEntry = onDeleteEntry
+            )
+        }
 
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().clickable { onSelectEntry(entry) },
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = CutCornerShape(4.dp),
-                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                    ) {
-                        Row(
+        if (filteredCount > 15) {
+            item(key = "tactical_stream_pagination") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (displayLimit < filteredCount) {
+                        OutlinedButton(
+                            onClick = onLoadMore,
+                            shape = CutCornerShape(6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("tactical_load_more_btn")
+                        ) {
+                            Text("MUAT +30", fontFamily = ShareTechMonoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = onShowAll,
+                            shape = CutCornerShape(6.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("tactical_show_all_btn")
+                        ) {
+                            Text("SEMUA ($filteredCount)", fontFamily = ShareTechMonoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    } else if (displayLimit > 15) {
+                        OutlinedButton(
+                            onClick = onCollapse,
+                            shape = CutCornerShape(6.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = "[${sdf.format(entry.gregorianDate)}]",
-                                        fontFamily = ShareTechMonoFontFamily,
-                                        fontSize = 8.5.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .background(amountColor.copy(alpha = 0.15f), CutCornerShape(2.dp))
-                                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                                    ) {
-                                        Text(
-                                            text = typeCode,
-                                            fontFamily = ShareTechMonoFontFamily,
-                                            fontSize = 8.sp,
-                                            color = amountColor,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = entry.description,
-                                    fontFamily = ChakraPetchFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${if (isIncome) "+" else "-"}Rp ${nf.format(entry.primaryAmount.toLong())}",
-                                    fontFamily = ShareTechMonoFontFamily,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = amountColor,
-                                    maxLines = 1
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                IconButton(
-                                    onClick = { onEditEntry(entry.id) },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .testTag("tactical_edit_entry_button_${entry.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = "Edit Transaksi",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onDeleteEntry(entry) },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .testTag("tactical_delete_entry_button_${entry.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Hapus Transaksi",
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
+                            Text("RINGKAS KE 15 TERBARU", fontFamily = ShareTechMonoFontFamily, fontSize = 11.sp)
                         }
                     }
                 }
+            }
+        }
+    }
+}
 
-                if (filteredEntries.size > 15) {
-                    Row(
+@Composable
+private fun TacticalTransactionLogItem(
+    entry: JournalEntry,
+    nf: NumberFormat,
+    onSelectEntry: (JournalEntry) -> Unit,
+    onEditEntry: (String) -> Unit,
+    onDeleteEntry: (JournalEntry) -> Unit
+) {
+    val isIncome = entry.transactionType == "INFLOW" || entry.transactionType == "INCOME"
+    val isPayout = entry.transactionType == "INFAQ_PAYOUT"
+    val amountColor = when {
+        isIncome -> MaterialTheme.colorScheme.primary
+        isPayout -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.error
+    }
+    val typeCode = when (entry.transactionType) {
+        "INFLOW", "INCOME" -> "IN//KASAB"
+        "EXPENSE" -> "OUT//EXPENSE"
+        "INFAQ_PAYOUT" -> "ZIS//DISBURSE"
+        "TRANSFER" -> "MUT//TRANSFER"
+        else -> entry.transactionType
+    }
+    val formattedTimestamp = remember(entry.id, entry.gregorianDate.time) {
+        AmanahFormatters.formatCompactSlashTime(entry.gregorianDate)
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onSelectEntry(entry) },
+        color = MaterialTheme.colorScheme.surface,
+        shape = CutCornerShape(4.dp),
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "[$formattedTimestamp]",
+                        fontFamily = ShareTechMonoFontFamily,
+                        fontSize = 8.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .background(amountColor.copy(alpha = 0.15f), CutCornerShape(2.dp))
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
                     ) {
-                        if (displayLimit < filteredEntries.size) {
-                            OutlinedButton(
-                                onClick = { displayLimit += 30 },
-                                shape = CutCornerShape(6.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("tactical_load_more_btn")
-                            ) {
-                                Text("MUAT +30", fontFamily = ShareTechMonoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Button(
-                                onClick = { displayLimit = filteredEntries.size },
-                                shape = CutCornerShape(6.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("tactical_show_all_btn")
-                            ) {
-                                Text("SEMUA (${filteredEntries.size})", fontFamily = ShareTechMonoFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                        } else if (displayLimit > 15) {
-                            OutlinedButton(
-                                onClick = { displayLimit = 15 },
-                                shape = CutCornerShape(6.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                            ) {
-                                Text("RINGKAS KE 15 TERBARU", fontFamily = ShareTechMonoFontFamily, fontSize = 11.sp)
-                            }
-                        }
+                        Text(
+                            text = typeCode,
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 8.sp,
+                            color = amountColor,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
+                }
+                Text(
+                    text = entry.description,
+                    fontFamily = ChakraPetchFontFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${if (isIncome) "+" else "-"}Rp ${nf.format(entry.primaryAmount.toLong())}",
+                    fontFamily = ShareTechMonoFontFamily,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = amountColor,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                IconButton(
+                    onClick = { onEditEntry(entry.id) },
+                    modifier = Modifier.testTag("tactical_edit_entry_button_${entry.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Edit Transaksi",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                IconButton(
+                    onClick = { onDeleteEntry(entry) },
+                    modifier = Modifier.testTag("tactical_delete_entry_button_${entry.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Hapus Transaksi",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(15.dp)
+                    )
                 }
             }
         }

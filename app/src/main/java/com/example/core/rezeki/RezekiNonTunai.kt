@@ -1,5 +1,6 @@
 package com.example.core.rezeki
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
@@ -24,6 +25,7 @@ enum class RezekiInfaqAction(val title: String, val subtitle: String) {
     SKIP_FOR_NOW("Catat Rezeki Saja", "Simpan catatan rezeki tanpa menunaikan atau mengalokasikan infaq saat ini")
 }
 
+@Immutable
 data class RezekiNonTunaiRecord(
     val id: String = UUID.randomUUID().toString(),
     val title: String,

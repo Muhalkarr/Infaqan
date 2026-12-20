@@ -1,5 +1,6 @@
 package com.example.core.wallet
 
+import androidx.compose.runtime.Immutable
 import com.example.core.receipt.ReceiptAttachment
 import java.util.Date
 import java.util.UUID
@@ -11,9 +12,11 @@ enum class WalletType(val displayName: String, val categoryTag: String) {
     E_WALLET("Dompet Digital / QRIS", "Fintech"),
     GOLD_ASSET("Simpanan Logam Mulia / Emas", "Komoditas"),
     SPECIAL_SAVINGS("Tabungan Khusus / Titipan", "Amanah"),
+    ZAKAT_MANDATORY("Rekening Zakat Wajib & Maal", "Zakat"),
     OTHER("Lainnya / Khusus", "Lainnya")
 }
 
+@Immutable
 data class WalletAccount(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -26,6 +29,7 @@ data class WalletAccount(
     val notes: String = ""
 )
 
+@Immutable
 data class WalletMutationRecord(
     val id: String = UUID.randomUUID().toString(),
     val fromWalletId: String,

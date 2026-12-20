@@ -42,8 +42,8 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -62,8 +62,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import com.example.core.receipt.ReceiptImageStorage
@@ -79,7 +81,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,12 +99,20 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.audit.TrialBalanceReconciliationEngine
 import com.example.core.auth.AuthStatus
 import com.example.core.backup.BackupEngine
 import com.example.core.backup.RestoreResult
 import com.example.core.state.AmanahLedgerViewModel
+import com.example.core.sync.FamilyLedgerManager
 import com.example.core.sync.SyncStateStatus
+import com.example.core.util.AmanahFormatters
+import com.example.presentation.components.BackupDiffPreviewDialog
 import com.example.ui.theme.EmeraldDark
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.GroupAdd
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -120,9 +130,9 @@ fun BackupRestoreScreen(
     onNavigateBack: () -> Unit,
     onOpenDrawer: () -> Unit = {}
 ) {
-    val state by viewModel.uiState.collectAsState()
-    val syncState by viewModel.syncState.collectAsState()
-    val authState by viewModel.authState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+    val authState by viewModel.authState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var selectedTab by remember { mutableStateOf(0) }
@@ -146,6 +156,20 @@ fun BackupRestoreScreen(
         if (importJsonText.isBlank()) null else BackupEngine.parseBackupPackage(importJsonText)
     }
 
+    val backupPrefs = remember(context) {
+        context.getSharedPreferences("amanah_backup_meta", Context.MODE_PRIVATE)
+    }
+    var lastLocalBackupMillis by remember {
+        mutableStateOf(backupPrefs.getLong("last_local_backup_millis", 0L))
+    }
+    val integrityReport = remember(state.accounts, state.journalEntries) {
+        TrialBalanceReconciliationEngine.evaluate(state.accounts, state.journalEntries)
+    }
+    val backupAgeDays = remember(lastLocalBackupMillis) {
+        if (lastLocalBackupMillis <= 0L) -1L
+        else ((System.currentTimeMillis() - lastLocalBackupMillis) / (24L * 60L * 60L * 1000L)).coerceAtLeast(0L)
+    }
+
     val exportFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -154,6 +178,9 @@ fun BackupRestoreScreen(
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(generatedBackupJson.toByteArray(Charsets.UTF_8))
                 }
+                val now = System.currentTimeMillis()
+                backupPrefs.edit().putLong("last_local_backup_millis", now).apply()
+                lastLocalBackupMillis = now
                 viewModel.appStateNotifier.notify(
                     title = "Berkas Cadangan Tersimpan",
                     message = "Cadangan terenkripsi berhasil disimpan ke penyimpanan perangkat.",
@@ -233,24 +260,31 @@ fun BackupRestoreScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            TabRow(
+            ScrollableTabRow(
                 selectedTabIndex = selectedTab,
-                containerColor = MaterialTheme.colorScheme.surface
+                containerColor = MaterialTheme.colorScheme.surface,
+                edgePadding = 8.dp
             ) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("☁️ Cloud Backup", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
+                    text = { Text("☁️ Cloud Backup", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("💾 Drive / JSON", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
+                    text = { Text("💾 Drive / JSON", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                 )
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    text = { Text("📥 Pulihkan JSON", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
+                    text = { Text("📥 Pulihkan JSON", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+                )
+                Tab(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    text = { Text("👨‍👩‍👧 Kas Keluarga", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
+                    modifier = Modifier.testTag("family_ledger_tab")
                 )
             }
 
@@ -264,6 +298,62 @@ fun BackupRestoreScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
+                        // 0. Laporan Integritas Data & Pengingat Cadangan Lokal
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (integrityReport.isGloballyBalanced && (backupAgeDays in 0..7)) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
+                                }
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("backup_integrity_report_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Laporan Integritas & Pengingat Cadangan",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Status Buku Besar: ${integrityReport.summaryStatusLabel}",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (integrityReport.isGloballyBalanced) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                                )
+                                Text(
+                                    text = "Data aktif: ${state.journalEntries.size} jurnal • ${state.accounts.size} akun • ${state.recurringTransactions.size} jadwal rutin • ${state.zakatCommodities.savedEntries.size} entri komoditas",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                val reminderText = when {
+                                    backupAgeDays < 0L -> "Pengingat: Belum ada cadangan lokal JSON yang tersimpan pada perangkat ini."
+                                    backupAgeDays > 7L -> "Pengingat: Cadangan lokal terakhir berusia $backupAgeDays hari. Disarankan ekspor ulang."
+                                    else -> "Cadangan lokal mutakhir ($backupAgeDays hari yang lalu)."
+                                }
+                                Text(
+                                    text = reminderText,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Button(
+                                    onClick = { selectedTab = 1 },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("backup_open_local_export_btn")
+                                ) {
+                                    Text("Cadangkan Lokal (JSON) Sekarang", fontSize = 12.sp)
+                                }
+                            }
+                        }
+
                         // 1. Account Profile Card
                         Card(
                             colors = CardDefaults.cardColors(
@@ -373,7 +463,7 @@ fun BackupRestoreScreen(
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text("Menghubungkan Google...", fontWeight = FontWeight.Bold)
                                         } else {
-                                            Icon(Icons.Default.Login, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text("Masuk dengan Google", fontWeight = FontWeight.Bold)
                                         }
@@ -1035,7 +1125,11 @@ fun BackupRestoreScreen(
                                 Button(
                                     onClick = {
                                         if (importJsonText.isNotBlank()) {
-                                            showRestoreConfirmDialog = true
+                                            val previewRes = viewModel.previewLocalRestore(importJsonText, importPassword)
+                                            if (previewRes is RestoreResult.Failure) {
+                                                isRestoreSuccess = false
+                                                restoreStatusMessage = previewRes.errorMessage
+                                            }
                                         }
                                     },
                                     enabled = importJsonText.isNotBlank(),
@@ -1048,7 +1142,7 @@ fun BackupRestoreScreen(
                                 ) {
                                     Icon(Icons.Default.Restore, contentDescription = null)
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Mulai Pemulihan Data", fontWeight = FontWeight.Bold)
+                                    Text("Pratinjau & Pulihkan Data", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -1082,8 +1176,46 @@ fun BackupRestoreScreen(
                         }
                     }
                 }
+                3 -> {
+                    SharedFamilyLedgerTab(
+                        viewModel = viewModel,
+                        authState = authState,
+                        familyState = state.familyLedgerState,
+                        onOpenGoogleLogin = { selectedTab = 0 }
+                    )
+                }
             }
         }
+    }
+
+    if (state.isAnalyzingRestoreDiff) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Menganalisis Perbandingan Data...", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Text("Mengambil snapshot Cloud & menghitung selisih buku kas...", fontSize = 12.sp)
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
+    state.pendingRestoreDiff?.let { diffSummary ->
+        BackupDiffPreviewDialog(
+            diff = diffSummary,
+            onConfirmRestore = {
+                viewModel.confirmPendingRestore { success, message ->
+                    isRestoreSuccess = success
+                    restoreStatusMessage = message
+                }
+            },
+            onDismiss = { viewModel.dismissPendingRestore() }
+        )
     }
 
     if (showRestoreConfirmDialog) {
@@ -1098,31 +1230,23 @@ fun BackupRestoreScreen(
             },
             text = {
                 Text(
-                    "Pemulihan berkas cadangan akan memperbarui catatan buku kas, kantong rekening, dan rencana ibadah dengan data dari cadangan. Pastikan data cadangan valid.",
+                    "Pemulihan berkas cadangan akan memperbarui catatan buku kas, kantong rekening, dan rencana ibadah dengan data dari cadangan.",
                     fontSize = 13.sp
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val res = viewModel.restoreBackupPackage(importJsonText, importPassword)
-                        when (res) {
-                            is RestoreResult.Success -> {
-                                isRestoreSuccess = true
-                                val migText = if (res.manifest.migrationApplied) " (Skema v${res.manifest.schemaVersion} dimigrasikan otomatis)" else " (Skema v${res.manifest.schemaVersion})"
-                                val prefNote = if (res.restoredPreferences != null) " beserta seluruh preferensi & jadwal notifikasi" else ""
-                                restoreStatusMessage = "Sukses memulihkan ${res.restoredEntries.size} transaksi, ${res.restoredWallets.size} kantong$prefNote.$migText"
-                            }
-                            is RestoreResult.Failure -> {
-                                isRestoreSuccess = false
-                                restoreStatusMessage = res.errorMessage
-                            }
-                        }
                         showRestoreConfirmDialog = false
+                        val previewRes = viewModel.previewLocalRestore(importJsonText, importPassword)
+                        if (previewRes is RestoreResult.Failure) {
+                            isRestoreSuccess = false
+                            restoreStatusMessage = previewRes.errorMessage
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Text("Lanjutkan Restore")
+                    Text("Lihat Pratinjau Diff")
                 }
             },
             dismissButton = {
@@ -1146,11 +1270,11 @@ fun BackupRestoreScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Pilih cara memulihkan data dari Cloud Firestore:",
+                        text = "Pilih cara memulihkan data dari Cloud Firestore (dengan pratinjau perbandingan sebelum diterapkan):",
                         fontSize = 13.sp
                     )
                     Text(
-                        text = "• Ganti Total Data Lokal: Direkomendasikan saat pindah perangkat baru atau pemulihan pasca instal ulang agar identik dengan Cloud.\n• Gabungkan (Merge): Mempertahankan catatan lokal yang berbeda dan menimpa ID yang sama dari Cloud.",
+                        text = "• Ganti Total Data Lokal: Identik dengan Cloud.\n• Gabungkan (Merge): Mempertahankan catatan lokal yang berbeda dan menimpa ID yang sama dari Cloud.",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1160,11 +1284,13 @@ fun BackupRestoreScreen(
                 Button(
                     onClick = {
                         showCloudRestoreModeDialog = false
-                        viewModel.restoreDataFromCloud(replaceLocal = true)
+                        viewModel.previewCloudRestore(replaceLocal = true)
                     },
-                    modifier = Modifier.testTag("cloud_restore_replace_confirm")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("cloud_restore_replace_confirm")
                 ) {
-                    Text("Ganti Total (Baru)")
+                    Text("Pratinjau Ganti Total")
                 }
             },
             dismissButton = {
@@ -1172,13 +1298,18 @@ fun BackupRestoreScreen(
                     OutlinedButton(
                         onClick = {
                             showCloudRestoreModeDialog = false
-                            viewModel.restoreDataFromCloud(replaceLocal = false)
+                            viewModel.previewCloudRestore(replaceLocal = false)
                         },
-                        modifier = Modifier.testTag("cloud_restore_merge_confirm")
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("cloud_restore_merge_confirm")
                     ) {
-                        Text("Gabungkan")
+                        Text("Pratinjau Gabung")
                     }
-                    TextButton(onClick = { showCloudRestoreModeDialog = false }) {
+                    TextButton(
+                        onClick = { showCloudRestoreModeDialog = false },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
                         Text("Batal")
                     }
                 }
@@ -1186,3 +1317,4 @@ fun BackupRestoreScreen(
         )
     }
 }
+

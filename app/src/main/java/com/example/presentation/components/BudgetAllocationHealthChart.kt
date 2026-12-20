@@ -36,11 +36,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.budget.BudgetAllocation
+import com.example.core.util.AmanahFormatters
 import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.White60
 import com.example.ui.theme.White70
-import java.text.NumberFormat
-import java.util.Locale
 
 @Composable
 fun BudgetAllocationHealthChart(
@@ -50,11 +49,7 @@ fun BudgetAllocationHealthChart(
     isTactical: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val numberFormat = remember {
-        NumberFormat.getNumberInstance(Locale("id", "ID")).apply {
-            maximumFractionDigits = 0
-        }
-    }
+    val numberFormat = remember { AmanahFormatters.integerFormat() }
     val cardShape = if (isTactical) CutCornerShape(8.dp) else RoundedCornerShape(16.dp)
     val badgeShape = if (isTactical) CutCornerShape(4.dp) else RoundedCornerShape(8.dp)
 

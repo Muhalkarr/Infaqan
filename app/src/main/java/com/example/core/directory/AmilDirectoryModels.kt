@@ -1,11 +1,14 @@
 package com.example.core.directory
 
+import androidx.compose.runtime.Immutable
+
 enum class AmilCategory(val title: String) {
     BAZNAS("BAZNAS (Badan Amil Zakat Nasional)"),
     LAZ_NASIONAL("LAZ Nasional Terakreditasi"),
     LEMBAGA_WAKAF("Lembaga Pengelola Wakaf Uang")
 }
 
+@Immutable
 data class AmilBankAccount(
     val bankName: String,
     val accountNumber: String,
@@ -13,6 +16,7 @@ data class AmilBankAccount(
     val category: String = "Zakat / Infaq"
 )
 
+@Immutable
 data class AmilInstitution(
     val id: String,
     val name: String,
